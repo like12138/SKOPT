@@ -1,0 +1,3 @@
+Identify a useful backbone in the selected algorithms and propose one focused
+extension or recombination. Choose one selected algorithm as base. Reference a
+donor skill only when a selected algorithm contains a clearly useful component.

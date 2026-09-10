@@ -1,0 +1,5 @@
+SKOPT0 framework task: implement the scheduled framework change. The framework
+owns control flow, operator composition, invocation order, acceptance, restart
+and stopping. Keep operator interfaces consistent and update root dependencies.
+Do not redesign an operator's internals unless required by its declared interface.
+For initialization, create the complete two-level algorithm graph.

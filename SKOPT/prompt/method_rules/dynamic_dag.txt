@@ -1,0 +1,5 @@
+SKOPT2 permits framework, operator and subskill nodes in a multi-level acyclic
+dependency graph. Every algorithm node must be reachable from its root framework.
+Scopes: root, node, subgraph, edge, new_skill.
+Actions: create, edit_code, edit_parameter, replace, add, remove, split, merge,
+extract, inline, change_dependency. Preserve a complete executable algorithm.

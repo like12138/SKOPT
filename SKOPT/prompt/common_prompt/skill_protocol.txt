@@ -1,0 +1,17 @@
+Each skill is one complete Python function with fields:
+{"id":"operator.construct","kind":"operator","role":"construction",
+ "symbol":"construct","summary":"construct a feasible solution",
+ "interface":"problem inputs -> routes","parameters":{},"dependencies":[],"source":"..."}.
+`kind` is framework, operator, or subskill as allowed by the method. `role` states
+the algorithmic responsibility; `symbol` and `interface` describe the function boundary.
+`summary` describes behavior, `parameters` holds node-owned parameter values, and
+`dependencies` lists the skill IDs called by this function.
+The harness owns all `@version` suffixes. Implementer upserts use stable names only:
+do not append `@1`, `_v1`, or other versions. References to upserts use those same
+stable names; the harness assigns versions and rewrites references. Existing
+unchanged or removed nodes use their exact disclosed immutable IDs.
+Each source defines exactly one top-level function matching its symbol.
+The root is a framework defining $entry_point. It composes the operators.
+Graph outlines contain metadata only: immutable id, kind, role, symbol, summary,
+interface, owned_parameters, dependencies, depth, and code_size. Depth is distance
+from the root. Target Proposer copies existing IDs exactly and creates no new IDs.

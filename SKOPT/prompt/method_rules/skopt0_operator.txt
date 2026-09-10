@@ -1,0 +1,3 @@
+SKOPT0 operator task: implement the scheduled operator change. Preserve the overall
+framework and the operator's input/output boundary. Change this component's logic
+or owned parameters, with the minimum parent update required for version references.

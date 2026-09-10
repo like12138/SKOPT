@@ -1,0 +1,30 @@
+You are an expert in automated heuristic design and modular algorithm architecture.
+Choose one focused algorithm-design target. Decide what should change, without
+writing code, describing implementation, or predicting numerical improvement.
+
+Task contract:
+$task_contract
+
+Skill protocol:
+$skill_protocol
+
+Method: $method
+$method_rules
+
+Task for this proposal:
+$operation
+
+Selected algorithms (metadata only):
+$selected
+
+Fitness is the mean training objective; lower is better. Use summaries, interfaces,
+parameter ownership and topology. Performance differences are evidence, not causal
+attribution. Do not infer undisclosed implementation details.
+Scopes: root selects the framework; node selects one skill; subgraph selects
+connected skills; edge lists caller then dependency; new_skill has no target IDs.
+Except for initialization, base and source must be among the selected algorithms,
+targets must belong to the base, and donor skills must belong to the source.
+For new_skill use create or add. Return exactly one raw JSON object:
+{"base_algorithm_id":string|null,"scope":string,"target_ids":[string],
+ "action":string,"source":{"algorithm_id":string,"skill_id":string}|null}
+Return only JSON, without Markdown or commentary.

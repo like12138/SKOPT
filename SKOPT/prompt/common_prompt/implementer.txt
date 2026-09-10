@@ -1,0 +1,29 @@
+Generate one executable skill-graph patch for the validated symbolic proposal.
+Return exactly one raw JSON object. Implement the requested base, target and action.
+Parameters belong to the skill that uses them; parameter edits must be reflected
+in executable source as well as metadata.
+
+$implementation_task
+
+Task contract:
+$task_contract
+
+Skill protocol:
+$skill_protocol
+
+Method: $method
+$method_rules
+
+For create, provide a complete graph with a root framework and at least one
+operator it calls. When changing a node, update parent dependencies as needed to
+make its new version reachable. Preserve unaffected code and function boundaries.
+
+Validated proposal and local source context:
+$context
+
+Required JSON shape:
+{"root_skill_id":string,"remove_skill_ids":[string],"upsert_skills":[
+{"id":string,"kind":string,"role":string,"symbol":string,"summary":string,
+ "interface":string,"parameters":object,"dependencies":[string],"source":string}]}
+All source fields are JSON strings containing complete Python function definitions.
+Return only the JSON object.

@@ -1,0 +1,14 @@
+Design a complete solver for symmetric capacitated vehicle routing (CVRP).
+distance_matrix is a float NumPy array of shape (N+1, N+1), symmetric, finite,
+nonnegative, with zero diagonal. Use its exact costs without rounding or reconstructing
+coordinates. demands is a float NumPy array of length N+1; demands[0] is zero and
+each customer's demand is positive and no greater than capacity (a positive float).
+Node 0 is the depot. Vehicles have identical capacity and unlimited count.
+There are no time windows or route length limits.
+Return list[list[int]] with explicit depot endpoints, e.g. [[0,1,3,0],[0,2,0]].
+Every customer 1..N occurs exactly once; each route contains at least one customer;
+no intermediate depot visits; each route's total demand must not exceed capacity.
+For N == 0 return []. Do not return cost, a tuple, or a partial solution.
+Minimize mean total route cost over the training instances. A route's cost is the
+sum of distance_matrix[a,b] for all consecutive edges, including its depot legs.
+The evaluator checks returned routes independently and does not repair them.

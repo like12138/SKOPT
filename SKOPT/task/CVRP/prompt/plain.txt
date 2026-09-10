@@ -1,0 +1,5 @@
+Implement exactly:
+def solve_cvrp(distance_matrix, demands, capacity):
+The evaluator uses only the returned complete solution. There is no incumbent
+publication object and no solver time limit. Decide your own terminating search
+logic using bounded iterations or another finite stopping condition.
