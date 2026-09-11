@@ -16,6 +16,8 @@ def search_stage(used, total):
 
 
 def stage_statistics(attempts: Iterable[CandidateAttempt], evaluator_call_limit: int) -> list[dict[str, Any]]:
+    if evaluator_call_limit is None:
+        return []
     rows = list(attempts)
     incumbent_counts: Counter[int] = Counter()
     best: float | None = None

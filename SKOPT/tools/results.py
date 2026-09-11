@@ -11,7 +11,7 @@ import numpy as np
 from ..config import ROOT
 from .metrics import run_metrics
 
-SCHEMA = "skopt-checkpoint-v1"
+SCHEMA = "skopt-checkpoint-v2"
 
 
 def create_directory(config, results_root=None):
@@ -56,7 +56,8 @@ def _write_json(path, value):
 def save(directory, config, identity, search, *, status, error=None):
     directory = Path(directory)
     ledger, evaluator = search.ledger, search.evaluator
-    payload = dict(schema_version=SCHEMA, identity=identity, search=search.state(),
+    budget = search.budget.snapshot()
+    payload = dict(budget=budget, schema_version=SCHEMA, identity=identity, search=search.state(),
                    attempts=evaluator.attempts, llm_calls=ledger.calls,
                    request_namespace=ledger.request_namespace)
     temporary = directory / "checkpoint.pkl.tmp"
@@ -81,7 +82,9 @@ def save(directory, config, identity, search, *, status, error=None):
         (directory / "best.py").write_text(best.source, encoding="utf-8")
     _write_json(directory / "run.json", dict(
         schema_version=SCHEMA, run_id=directory.name, config=config, identity=identity,
-        status=status, error=error, execution_environment=dict(python=sys.version, numpy=np.__version__,
+        status=status, error=error, budget=budget,
+        stop_reason=("token_usage_unavailable" if "token_usage_unavailable" in budget["stop_reasons"]
+                     else "budget_exhausted" if budget["stop_reasons"] else None), execution_environment=dict(python=sys.version, numpy=np.__version__,
         entry_point=evaluator.entry_point, argument_names=evaluator.argument_names,
         runtime=config["runtime"], seed=config["seed"]), metrics=run_metrics(evaluator, ledger),
         attempts=attempts, llm_calls=ledger.to_dict(), proposal_rejections=search.proposal_rejections,

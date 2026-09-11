@@ -1,4 +1,4 @@
-Improve the selected algorithm through one focused modification. Choose the root
-for control flow, composition, invocation order, acceptance, restart or stopping.
-Choose a node when the pipeline stays the same and one component should improve.
-For SKOPT2, choose a subgraph or edge to change decomposition, reuse or dependencies.
+Propose one focused improvement based on the selected algorithm's disclosed
+design. Choose the root for orchestration or stopping changes, or one component
+for a local heuristic change. For SKOPT2, choose a connected subgraph or edge
+when the improvement requires changing decomposition or dependencies.

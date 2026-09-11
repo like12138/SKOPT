@@ -22,6 +22,8 @@ def main(argv=None):
     parser.add_argument("--data", dest="data_path", type=Path)
     parser.add_argument("--solver-timeout", dest="solver_timeout_seconds", type=float)
     parser.add_argument("--evaluator-calls", type=int)
+    parser.add_argument("--wall-time-seconds", type=float, help="Soft total runtime limit, including LLM waits")
+    parser.add_argument("--total-tokens", type=int, help="Soft total input/output token limit")
     parser.add_argument("--pop-size", dest="population_size", type=int)
     parser.add_argument("--selection-num", type=int)
     parser.add_argument("--seed", type=int)

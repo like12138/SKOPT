@@ -37,9 +37,18 @@ def validate_config(config):
         raise ValueError("Expected task CVRP and method SKOPT0, SKOPT1 or SKOPT2")
     if config["runtime"] not in ("plain", "anytime"):
         raise ValueError("runtime must be plain or anytime")
-    for key in ("population_size", "selection_num", "evaluator_calls"):
+    for key in ("population_size", "selection_num"):
         if type(config[key]) is not int or config[key] < 1:
             raise ValueError(f"{key} must be a positive integer")
+    for key in ("total_tokens", "evaluator_calls"):
+        limit = config.get(key)
+        if limit is not None and (type(limit) is not int or limit <= 0):
+            raise ValueError(f"{key} must be a positive integer or null")
+    limit = config.get("wall_time_seconds")
+    if limit is not None and (type(limit) not in (int, float) or not math.isfinite(limit) or limit <= 0):
+        raise ValueError("wall_time_seconds must be positive and finite or null")
+    if all(config.get(key) is None for key in ("wall_time_seconds", "total_tokens", "evaluator_calls")):
+        raise ValueError("Set at least one experiment budget")
     if config["selection_num"] < 2:
         raise ValueError("selection_num must be at least 2 for e1/e2")
     if type(config["seed"]) is not int or not 0 <= config["seed"] < 2**32:

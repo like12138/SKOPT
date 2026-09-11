@@ -116,3 +116,23 @@ python -m pytest SKOPT/tests -q
 ```
 
 测试覆盖版本与图约束、三种搜索方法、CVRP 矩阵与显式 depot 路线、plain/anytime 执行、超时快照、预算、自动结果目录和中断恢复。历史目录中的 EoH/BEAM 实现不参与 SKOPT 运行。
+
+## 实验软预算
+
+三种预算同时生效，任意一项达到或超过上限，就在当前操作返回后停止：
+
+```powershell
+python -m SKOPT --method SKOPT1 --runtime plain --wall-time-seconds 3600 --total-tokens 1000000 --evaluator-calls 200 --execute-llm
+```
+
+- `wall_time_seconds` / `--wall-time-seconds`：累计实验时间（秒），包括初始化、LLM 等待、算法评估和中间保存。恢复时接续已记录耗时，不计停机间隔。
+- `total_tokens` / `--total-tokens`：所有已返回 LLM 调用的输入加输出 token；非法 proposal、非法实现也计入。优先使用服务商 total_tokens，缺失时可由完整的输入/输出 token 求和；用量仍未知且启用 token 预算时，以 token_usage_unavailable 停止，不将未知值当零。
+- `evaluator_calls` / `--evaluator-calls`：保留原有完整候选计数口径，生成失败、编译失败、运行失败也占一次。
+
+时间和 token 预算默认 null，评估次数默认 200。可通过配置 JSON 将任一预算设为 null，关闭该项；至少启用一个预算。关闭评估次数限制后，不再输出依赖固定次数上限的四阶段统计。
+
+这是软预算：不强行中断 LLM 请求，也不在某个实例结束后截断整个候选评估。响应返回后先记录响应及用量，超预算则不进入后续阶段；候选在全部训练实例上评估完毕后先更新结果和 population，再决定是否停止。允许最后一次操作超额，run.json 中 budget.limits、budget.used、budget.stop_reasons 记录上限、实际用量和触发项，stop_reason 为 budget_exhausted。预算结束属于正常完成。
+
+API 请求超时和 anytime 的单实例时限继续独立生效。plain 没有单实例时限，算法不返回时仍会等待。服务端未返回的请求可能产生无法获取的 token 用量，结果仅报告已获取的用量。最终清理与保存发生在预算检查之后。
+
+checkpoint 同时保存预算累计耗时；已耗尽预算的目录恢复后不会重新调用 LLM 或评估。此功能使用 skopt-checkpoint-v2；旧 v1 checkpoint 缺少累计耗时，不能直接恢复。

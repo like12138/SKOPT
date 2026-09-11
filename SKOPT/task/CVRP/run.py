@@ -2,11 +2,13 @@
 from functools import partial
 from pathlib import Path
 import sys
+import time
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
     __package__ = "SKOPT.task.CVRP"
 
+from ...tools.budget import SoftBudget
 from ...config import validate_config
 from ...prompts import Prompts
 from ...search import SKOPTSearch
@@ -19,6 +21,7 @@ from .template import ENTRY_POINT, argument_names, task_contract
 
 
 def run_experiment(config, backend, *, resume=None, results_root=None, verbose=True):
+    started = time.monotonic()
     validate_config(config)
     identity = input_identity(config)
     instances = load_instances(config["data_path"])
@@ -33,8 +36,11 @@ def run_experiment(config, backend, *, resume=None, results_root=None, verbose=T
         raise ValueError("Cannot resume: configuration, dataset or prompt content has changed")
     output = Path(resume).resolve() if resume is not None else create_directory(config, results_root)
     ledger = LLMCallLedger(backend, method=config["method"], request_namespace=f"{config['method']}.{output.name}")
+    elapsed_before = payload["budget"]["used"]["wall_time_seconds"] if payload else 0.0
+    budget = SoftBudget(config, ledger, evaluator, elapsed_seconds=elapsed_before)
+    budget.started = started
     search = SKOPTSearch(ledger, evaluator, prompts, method=config["method"],
-                         population_size=config["population_size"], selection_num=config["selection_num"], seed=config["seed"])
+                         population_size=config["population_size"], selection_num=config["selection_num"], seed=config["seed"], budget=budget)
     if payload is not None:
         evaluator.attempts = payload["attempts"]
         ledger.calls = payload["llm_calls"]
@@ -49,7 +55,9 @@ def run_experiment(config, backend, *, resume=None, results_root=None, verbose=T
         save(output, config, identity, search, status="interrupted" if isinstance(exc, KeyboardInterrupt) else "failed",
              error=f"{type(exc).__name__}: {exc}")
         raise
-    save(output, config, identity, search, status="complete")
+    status = "stopped" if "token_usage_unavailable" in budget.stop_reasons else "complete"
+    save(output, config, identity, search, status=status)
+    print(f"Stopped: {', '.join(budget.stop_reasons)}; usage={budget.snapshot()['used']}", flush=True)
     return output
 
 

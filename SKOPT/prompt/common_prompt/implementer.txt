@@ -1,7 +1,8 @@
-Generate one executable skill-graph patch for the validated symbolic proposal.
-Return exactly one raw JSON object. Implement the requested base, target and action.
-Parameters belong to the skill that uses them; parameter edits must be reflected
-in executable source as well as metadata.
+Generate one executable skill-graph patch for the validated proposal.
+Return exactly one raw JSON object. Keep the specified base, target and action.
+For edit_parameter, adjust meaningful tunable values already used by the target,
+record them in parameters, and reflect the changes in source. Preserve control
+flow and dependencies except for version-reference updates.
 
 $implementation_task
 
@@ -15,8 +16,14 @@ Method: $method
 $method_rules
 
 For create, provide a complete graph with a root framework and at least one
-operator it calls. When changing a node, update parent dependencies as needed to
-make its new version reachable. Preserve unaffected code and function boundaries.
+operator it calls. Otherwise, patch the base algorithm; donor context is
+reference material, not another graph to modify.
+Use neighboring and donor code to understand interfaces and dependencies;
+modify only the proposed target and the supporting nodes required by that change.
+Upsert ancestors as needed to reference new versions through to the root.
+Preserve unrelated code; change interfaces only when required by the proposed action.
+remove_skill_ids may contain only existing base nodes intentionally removed;
+leave it empty when no removal is needed.
 
 Validated proposal and local source context:
 $context

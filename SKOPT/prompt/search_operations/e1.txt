@@ -1,3 +1,4 @@
-Use selected algorithms as references and explore a substantially different
-algorithmic direction. Choose one selected algorithm as base and a focused
-framework, subgraph, replacement or new-skill change allowed by this method.
+Explore an algorithmic approach different from those represented by the selected
+algorithms. Choose one selected algorithm as base and propose a focused change
+to its framework or components that realizes this different approach.
+Keep the change within the current method's allowed scopes and actions.

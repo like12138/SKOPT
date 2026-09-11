@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import json
 from random import Random
 
+from .tools.budget import SoftBudget, BudgetExhausted
 from .skill_graph import GeneratedSkillLibrary
 from .target_proposal import TargetProposal, validate_target_proposal
 
@@ -23,7 +24,7 @@ class SKOPTSearch:
     operation_cycle = ("e1", "e2", "m1", "m2")
 
     def __init__(self, ledger, evaluator, prompts, *, method, population_size=4,
-                 selection_num=2, seed=42, checkpoint=None):
+                 selection_num=2, seed=42, checkpoint=None, budget=None):
         if method not in {"SKOPT0", "SKOPT1", "SKOPT2"}:
             raise ValueError("Unknown SKOPT method")
         if population_size < 1 or selection_num < 2:
@@ -41,10 +42,11 @@ class SKOPTSearch:
         self.identical_invalid_count = 0
         self.proposal_rejections = []
         self.checkpoint = checkpoint
+        self.budget = budget or SoftBudget({"evaluator_calls": evaluator.evaluator_call_limit}, ledger, evaluator)
 
     def state(self):
         return {k: v for k, v in vars(self).items()
-                if k not in {"ledger", "evaluator", "prompts", "checkpoint"}}
+                if k not in {"ledger", "evaluator", "prompts", "checkpoint", "budget"}}
 
     def restore(self, state):
         if set(state) != set(self.state()):
@@ -88,8 +90,7 @@ class SKOPTSearch:
         self._save()
 
     def step(self):
-        if self.evaluator.calls_used >= self.evaluator.evaluator_call_limit:
-            raise RuntimeError("evaluator-call budget exhausted")
+        self.budget.check()
         if self.pending is None:
             self._prepare()
         pending = self.pending
@@ -100,10 +101,12 @@ class SKOPTSearch:
                           status="feasible" if x.attempt.feasible else "invalid",
                           graph_outline=self.library.outline(x.artifact)) for x in selected]
             if "proposal_response" not in pending:
+                self.budget.check()
                 response = self.ledger.complete(self.prompts.target(self.method, mode, views),
                                                 phase="target_proposal", operator=mode)
                 pending["proposal_response"] = response.content
                 self._save()
+            self.budget.check()
             try:
                 proposal = TargetProposal.from_dict(json.loads(pending["proposal_response"]))
                 validate_target_proposal(proposal, views, method=self.method, mode=mode)
@@ -124,10 +127,12 @@ class SKOPTSearch:
             if proposal.source:
                 donor = by_id[proposal.source.algorithm_id]
                 source_context = self.library.local_context(donor.artifact, (proposal.source.skill_id,))
+            self.budget.check()
             response = self.ledger.complete(self.prompts.implementation(self.method, proposal, base_context, source_context),
                                             phase="implementation", operator=mode)
             pending["implementation_response"] = response.content
             self._save()
+        self.budget.check()
         identifier = f"{self.method}.algorithm.{self.evaluator.calls_used + 1}"
         if "artifact" not in pending:
             try:
@@ -142,6 +147,7 @@ class SKOPTSearch:
                 pending["source"] = ""
                 pending["generation_error"] = f"invalid skill-graph response ({type(exc).__name__}: {exc})"
             self._save()
+        self.budget.check()
         metadata = dict(generator_tokens=self.ledger.usage_between(pending["first_call"]),
                         proposal_operator=mode, target=proposal.to_dict(),
                         generation_summary=f"{proposal.action} {proposal.scope}: {', '.join(proposal.target_ids) or 'new'}")
@@ -163,12 +169,13 @@ class SKOPTSearch:
         return attempt
 
     def run(self):
-        while self.evaluator.calls_used < self.evaluator.evaluator_call_limit:
-            if self.stalled >= max(20, self.population_size * 10):
-                raise RuntimeError("Too many invalid target proposals without an evaluator call")
-            if self.identical_invalid_count >= 2:
-                raise RuntimeError("SKOPT implementer returned the same invalid response twice")
-            self.step()
-        if self.identical_invalid_count >= 2:
-            raise RuntimeError("SKOPT implementer returned the same invalid response twice")
-        return list(self.population)
+        try:
+            while True:
+                self.budget.check()
+                if self.stalled >= max(20, self.population_size * 10):
+                    raise RuntimeError("Too many invalid target proposals without an evaluator call")
+                if self.identical_invalid_count >= 2:
+                    raise RuntimeError("SKOPT implementer returned the same invalid response twice")
+                self.step()
+        except BudgetExhausted:
+            return list(self.population)

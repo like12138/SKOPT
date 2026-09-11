@@ -1,3 +1,5 @@
-SKOPT0 operator task: implement the scheduled operator change. Preserve the overall
-framework and the operator's input/output boundary. Change this component's logic
-or owned parameters, with the minimum parent update required for version references.
+SKOPT0 operator task: follow the scheduled action on the disclosed operator.
+For edit_code, improve its local heuristic while preserving its interface.
+For edit_parameter, adjust tunable values used by this operator without
+redesigning its logic. Preserve framework behavior and unrelated operators;
+update ancestor references as needed to make the new version reachable.

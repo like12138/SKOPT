@@ -1,4 +1,5 @@
-Improve one parameterized part of the selected algorithm. Choose exactly one
-existing framework, operator or subskill owning relevant parameters. Use root or
-node scope, edit_parameter action, exactly one target ID, and null source.
-Do not propose parameter values.
+Modify parameters of one selected algorithm. Choose exactly one existing node
+whose disclosed owned_parameters list is nonempty.
+Use root scope for the root framework or node scope for another skill,
+edit_parameter action, exactly one target ID, and null source.
+Do not invent parameter ownership or propose parameter values.

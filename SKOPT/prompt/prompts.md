@@ -10,28 +10,33 @@
 Each skill is one complete Python function with fields:
 {"id":"operator.construct","kind":"operator","role":"construction",
  "symbol":"construct","summary":"construct a feasible solution",
- "interface":"problem inputs -> routes","parameters":{},"dependencies":[],"source":"..."}.
-`kind` is framework, operator, or subskill as allowed by the method. `role` states
-the algorithmic responsibility; `symbol` and `interface` describe the function boundary.
-`summary` describes behavior, `parameters` holds node-owned parameter values, and
-`dependencies` lists the skill IDs called by this function.
-The harness owns all `@version` suffixes. Implementer upserts use stable names only:
-do not append `@1`, `_v1`, or other versions. References to upserts use those same
-stable names; the harness assigns versions and rewrites references. Existing
-unchanged or removed nodes use their exact disclosed immutable IDs.
+ "interface":"construct(demands) -> routes","parameters":{},"dependencies":[],"source":"..."}.
+`kind` is framework, operator, or subskill as allowed by the method.
+`role` and `summary` describe responsibility and behavior; `interface` gives
+the actual function signature and return meaning.
+`parameters` records named tunable constants and their current values used
+in this function's source. Use {} only when there are no tunable parameters.
+`dependencies` lists skill IDs; Python calls use the corresponding `symbol`.
+
+The harness assigns all @versions. When editing operator.construct@2, use
+operator.construct as its upsert id and in references to that upsert.
+Use the full ID, such as operator.construct@2, only for an unchanged node
+or a removal. Do not invent version suffixes or copy old suffixes into upserts.
+
 Each source defines exactly one top-level function matching its symbol.
-The root is a framework defining $entry_point. It composes the operators.
-Graph outlines contain metadata only: immutable id, kind, role, symbol, summary,
-interface, owned_parameters, dependencies, depth, and code_size. Depth is distance
-from the root. Target Proposer copies existing IDs exactly and creates no new IDs.
+The root is a framework defining $entry_point and composing the operators.
+Graph outlines contain metadata only: id, kind, role, symbol, summary,
+interface, owned_parameters, dependencies, depth, and code_size.
+owned_parameters lists the keys recorded in parameters; depth is distance
+from the root. Target Proposer copies disclosed IDs exactly and creates no IDs.
 ```
 
 ### target_proposer.txt
 
 ```text
-You are an expert in automated heuristic design and modular algorithm architecture.
-Choose one focused algorithm-design target. Decide what should change, without
-writing code, describing implementation, or predicting numerical improvement.
+Select one focused algorithm-design target. Output a symbolic proposal only:
+no code, implementation plan, or predicted numerical improvement.
+The task contract below describes candidate solvers, not your response.
 
 Task contract:
 $task_contract
@@ -48,13 +53,15 @@ $operation
 Selected algorithms (metadata only):
 $selected
 
-Fitness is the mean training objective; lower is better. Use summaries, interfaces,
-parameter ownership and topology. Performance differences are evidence, not causal
-attribution. Do not infer undisclosed implementation details.
-Scopes: root selects the framework; node selects one skill; subgraph selects
-connected skills; edge lists caller then dependency; new_skill has no target IDs.
-Except for initialization, base and source must be among the selected algorithms,
-targets must belong to the base, and donor skills must belong to the source.
+Fitness is the mean training objective; lower is better. Use the disclosed
+summaries, interfaces, parameter ownership and topology without assuming
+undisclosed implementation details.
+Scopes: root selects the root framework; node selects one skill; subgraph
+selects nodes connected by dependency edges within the target set; edge lists
+caller then its dependency; new_skill has an empty target_ids list.
+Except for initialization, choose a selected algorithm as base and targets
+from that base. Set source to null unless using a specific disclosed donor
+skill; copy its algorithm_id and skill_id from the same selected algorithm.
 For new_skill use create or add. Return exactly one raw JSON object:
 {"base_algorithm_id":string|null,"scope":string,"target_ids":[string],
  "action":string,"source":{"algorithm_id":string,"skill_id":string}|null}
@@ -64,10 +71,11 @@ Return only JSON, without Markdown or commentary.
 ### implementer.txt
 
 ```text
-Generate one executable skill-graph patch for the validated symbolic proposal.
-Return exactly one raw JSON object. Implement the requested base, target and action.
-Parameters belong to the skill that uses them; parameter edits must be reflected
-in executable source as well as metadata.
+Generate one executable skill-graph patch for the validated proposal.
+Return exactly one raw JSON object. Keep the specified base, target and action.
+For edit_parameter, adjust meaningful tunable values already used by the target,
+record them in parameters, and reflect the changes in source. Preserve control
+flow and dependencies except for version-reference updates.
 
 $implementation_task
 
@@ -81,8 +89,14 @@ Method: $method
 $method_rules
 
 For create, provide a complete graph with a root framework and at least one
-operator it calls. When changing a node, update parent dependencies as needed to
-make its new version reachable. Preserve unaffected code and function boundaries.
+operator it calls. Otherwise, patch the base algorithm; donor context is
+reference material, not another graph to modify.
+Use neighboring and donor code to understand interfaces and dependencies;
+modify only the proposed target and the supporting nodes required by that change.
+Upsert ancestors as needed to reference new versions through to the root.
+Preserve unrelated code; change interfaces only when required by the proposed action.
+remove_skill_ids may contain only existing base nodes intentionally removed;
+leave it empty when no removal is needed.
 
 Validated proposal and local source context:
 $context
@@ -101,7 +115,9 @@ Return only the JSON object.
 NumPy is available as np; math, random, itertools and time are preloaded.
 Python random and np.random are externally seeded; rng is a seeded NumPy generator.
 Imports in responses are stripped before execution. Use only the available modules.
-Do not access files, networks, processes, evaluator/reference data, dynamic imports, dunder attributes, eval, exec, globals, or locals. Implement all algorithmic logicin the generated skills.
+Do not access files, networks, processes, evaluator/reference data, dynamic imports,
+dunder attributes, eval, exec, globals, or locals. Implement all algorithmic logic
+in the generated skills.
 ```
 
 ## search_operations
@@ -116,35 +132,38 @@ new_skill scope, an empty target_ids list, create action, and null source.
 ### e1.txt
 
 ```text
-Use selected algorithms as references and explore a substantially different
-algorithmic direction. Choose one selected algorithm as base and a focused
-framework, subgraph, replacement or new-skill change allowed by this method.
+Explore an algorithmic approach different from those represented by the selected
+algorithms. Choose one selected algorithm as base and propose a focused change
+to its framework or components that realizes this different approach.
+Keep the change within the current method's allowed scopes and actions.
 ```
 
 ### e2.txt
 
 ```text
-Identify a useful backbone in the selected algorithms and propose one focused
-extension or recombination. Choose one selected algorithm as base. Reference a
-donor skill only when a selected algorithm contains a clearly useful component.
+Build on a useful organizing idea in the selected algorithms. Choose one as base,
+retain that idea, and propose a focused extension or component recombination.
+Use a disclosed donor skill when it contributes to the change; otherwise use
+null source. Respect the current method's allowed scopes and actions.
 ```
 
 ### m1.txt
 
 ```text
-Improve the selected algorithm through one focused modification. Choose the root
-for control flow, composition, invocation order, acceptance, restart or stopping.
-Choose a node when the pipeline stays the same and one component should improve.
-For SKOPT2, choose a subgraph or edge to change decomposition, reuse or dependencies.
+Propose one focused improvement based on the selected algorithm's disclosed
+design. Choose the root for orchestration or stopping changes, or one component
+for a local heuristic change. For SKOPT2, choose a connected subgraph or edge
+when the improvement requires changing decomposition or dependencies.
 ```
 
 ### m2.txt
 
 ```text
-Improve one parameterized part of the selected algorithm. Choose exactly one
-existing framework, operator or subskill owning relevant parameters. Use root or
-node scope, edit_parameter action, exactly one target ID, and null source.
-Do not propose parameter values.
+Modify parameters of one selected algorithm. Choose exactly one existing node
+whose disclosed owned_parameters list is nonempty.
+Use root scope for the root framework or node scope for another skill,
+edit_parameter action, exactly one target ID, and null source.
+Do not invent parameter ownership or propose parameter values.
 ```
 
 ## method_rules
@@ -162,8 +181,10 @@ preserving the two-level graph. Scopes: root, node, subgraph, edge, new_skill.
 ### dynamic_dag.txt
 
 ```text
-SKOPT2 permits framework, operator and subskill nodes in a multi-level acyclic
-dependency graph. Every algorithm node must be reachable from its root framework.
+SKOPT2 permits framework, operator and subskill nodes in an acyclic graph,
+with every algorithm node reachable from the root framework.
+Use subskills when separate components improve reuse or decomposition;
+keep one-off helpers local when appropriate.
 Scopes: root, node, subgraph, edge, new_skill.
 Actions: create, edit_code, edit_parameter, replace, add, remove, split, merge,
 extract, inline, change_dependency. Preserve a complete executable algorithm.
@@ -172,18 +193,20 @@ extract, inline, change_dependency. Preserve a complete executable algorithm.
 ### skopt0_framework.txt
 
 ```text
-SKOPT0 framework task: implement the scheduled framework change. The framework
-owns control flow, operator composition, invocation order, acceptance, restart
-and stopping. Keep operator interfaces consistent and update root dependencies.
-Do not redesign an operator's internals unless required by its declared interface.
-For initialization, create the complete two-level algorithm graph.
+SKOPT0 framework task: follow the scheduled action on the root framework.
+For create, build the complete two-level graph. For edit_code, focus on control
+flow, operator composition, acceptance or stopping. For edit_parameter, adjust
+tunable values used by the framework without redesigning its control flow.
+Preserve operator implementations except for necessary interface updates.
 ```
 
 ### skopt0_operator.txt
 
 ```text
-SKOPT0 operator task: implement the scheduled operator change. Preserve the overall
-framework and the operator's input/output boundary. Change this component's logic
-or owned parameters, with the minimum parent update required for version references.
+SKOPT0 operator task: follow the scheduled action on the disclosed operator.
+For edit_code, improve its local heuristic while preserving its interface.
+For edit_parameter, adjust tunable values used by this operator without
+redesigning its logic. Preserve framework behavior and unrelated operators;
+update ancestor references as needed to make the new version reachable.
 ```
 

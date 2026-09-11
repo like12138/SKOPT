@@ -58,7 +58,7 @@ class TrainEvaluator:
         return len(self.attempts)
 
     def _record(self, candidate_id, source, compiled, records, reason, metadata):
-        if self.calls_used >= self.evaluator_call_limit:
+        if self.evaluator_call_limit is not None and self.calls_used >= self.evaluator_call_limit:
             raise RuntimeError("evaluator-call budget exhausted")
         ran = compiled and bool(records) and all(x.status in {"ok", "infeasible", "truncated"} for x in records)
         feasible = ran and all(x.feasible for x in records)
@@ -72,7 +72,7 @@ class TrainEvaluator:
         return attempt
 
     def submit(self, candidate_id, source, **metadata):
-        if self.calls_used >= self.evaluator_call_limit:
+        if self.evaluator_call_limit is not None and self.calls_used >= self.evaluator_call_limit:
             raise RuntimeError("evaluator-call budget exhausted")
         try:
             source = normalize_source(source)
