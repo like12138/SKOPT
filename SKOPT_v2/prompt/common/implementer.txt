@@ -1,0 +1,64 @@
+Implement the requested reusable Python skill versions for the optimization task.
+Apply the operation assigned to each target below. Return one JSON object only,
+without Markdown or explanatory text outside the object.
+
+Problem and execution contract
+$problem
+
+$execution_environment
+
+Skill implementation protocol
+Keep every target's name, signature, input meaning and return contract. References
+are alternative implementations of that same interface, not functions to execute
+together. Use the ancestor signatures and descriptions to understand each target's
+role in the algorithm. Make every proposed change concrete in the executable code.
+
+Each code field contains exactly one top-level skill function. Only meaningful,
+independently evolvable algorithmic operators belong in children. For each entry,
+write one direct nested placeholder with matching name, signature, description
+and pass, in the same relative order as children. The harness replaces only
+these declared slots. Child names must be unique within the parent.
+
+Local utility functions retain complete executable bodies inside the owning
+skill. Do not list them in children or emit separate implementations for them.
+Utilities such as route_load, route_cost, total_cost and publish do not consume
+child-slot capacity, skill-name capacity or skill-graph depth, and receive no
+independent versions or credit. They may capture their owning skill's parameters
+and locals and call its other utilities. Leaf skills with children=[] may contain
+utilities, including at maximum depth. Never hide unresolved slots in helpers.
+
+Separately versioned child skills must pass data and callable dependencies
+explicitly; they cannot capture caller locals or implicitly call caller helpers.
+To call an existing library
+skill, declare a child slot with that skill's name, signature and semantic contract;
+do not call it as an undeclared global. Prefer compatible library functions over
+inventing duplicate roles. A new library reference is bound to its best compatible
+version by the harness; already sampled version bindings remain unchanged.
+
+The request supplies allow_new_children and limits computed by the harness:
+- A single target with allow_new_children=true may declare new child names within
+  the remaining name capacity and maximum depth. Describe those slots; they will
+  be implemented by subsequent requests. This response implements only its targets.
+- With allow_new_children=false, introduce no new unresolved child functions.
+  Existing compatible library functions may still be used through child slots.
+- Multiple targets must all be implemented in this one response. They cannot
+  introduce new unresolved children or require a later implementation step.
+- At maximum function depth, use no child slots. Respect max_children everywhere.
+
+Return exactly:
+{"implementations":[{"name":"target_name","signature":"target_name(args)",
+"description":"one sentence stating purpose, inputs and return meaning",
+"code":"def target_name(args): ...","children":[
+{"name":"child_name","signature":"child_name(args)",
+"description":"one sentence stating purpose, inputs and return meaning"}]}]}
+Include each requested target exactly once, with no extra implementations.
+Child metadata is authoritative: the harness uses it to replace slot declarations
+and descriptions. Ensure metadata and code already agree before returning them.
+
+Selected target operations
+$operation_instructions
+
+Targets, ancestors, library and constraints
+$context
+
+$repair

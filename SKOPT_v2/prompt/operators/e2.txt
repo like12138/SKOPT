@@ -1,0 +1,12 @@
+Evolution operator: e2
+Target: $target
+
+Compare the two reference implementations and identify useful shared principles
+or complementary mechanisms. Synthesize a new implementation around those ideas,
+making a coherent improvement or extension rather than copying either reference
+or blindly combining their code. Preserve the target's interface and return
+meaning. State the synthesized mechanism in its description and realize it in
+executable code under the shared skill protocol.
+
+Reference implementations:
+$references

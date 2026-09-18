@@ -1,0 +1,26 @@
+Initialization operator: initialize
+Design a complete algorithm from scratch for the following problem. No reference
+implementation is supplied. Choose and implement a coherent solution strategy;
+all necessary algorithmic logic must be present in this response.
+
+Problem and execution contract
+$problem
+
+$execution_environment
+
+The entry function must use the required signature and return the required
+solution type. Aim for high-quality feasible solutions within the execution
+allowance. Implement any helpers as nested functions in that entry function.
+Do not leave placeholders or request future implementations. A separate splitter
+will refactor this complete solver into reusable skills before it is evaluated;
+this initialization response itself is not a skill-graph patch.
+
+Return exactly one JSON object:
+{"description":"one sentence summarizing the algorithm's mechanism",
+"code":"one complete Python entry function with all required logic"}
+Do not return an implementations array, Markdown fences or additional commentary.
+
+Current problem-independent constraints and library catalog
+$context
+
+$repair

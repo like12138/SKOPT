@@ -1,0 +1,90 @@
+Refactor the supplied complete algorithm into a small hierarchy of meaningful,
+replaceable algorithmic skills. Preserve behavior, feasibility conditions,
+solution representation, stopping logic and the execution contract.
+This is algorithmic abstraction, not mechanical extraction of nested functions.
+Return one JSON object only, without Markdown or additional prose.
+
+Problem and execution contract
+$problem
+
+$execution_environment
+
+Decomposition task
+1. Identify algorithmic decisions before choosing function boundaries
+Understand how the algorithm constructs, modifies and accepts solutions. Select
+coherent steps whose alternative implementations could improve search behavior:
+construction strategies, destruction/repair or neighborhood operators, candidate
+selection, acceptance policies, or heuristic scoring mechanisms. These are
+examples, not a required decomposition. An operator may span several existing
+helpers or part of a large function. Do not extract every nested function.
+
+2. Distinguish algorithmic skills from local utility functions
+Algorithmic child skills represent choices worth independently evolving, have
+explicit stable interfaces, and are listed in children with library versions.
+Local utility functions retain their complete executable bodies inside their
+owning skill. They are NOT listed in children or emitted as implementations.
+They consume no child-slot capacity, skill-name capacity or skill-graph depth,
+and receive no independent versions or credit.
+Exact route-cost/load calculations, aggregation, copying, index conversion,
+bookkeeping, basic feasibility checks and incumbent publication are normally
+utilities. Keep route_load, route_cost, total_cost and publish local.
+Classify by role, not name or size: exact objective computation is usually a
+utility; heuristic scoring that determines move selection may be a skill.
+Do not invent a utility skill to group unrelated helpers.
+
+3. Enforce a small decomposition
+For EVERY implementation, len(children) <= max_children (default 4).
+This is a hard upper bound, not a target. Zero children is valid. Only declared
+algorithmic children count; complete local utilities do not count.
+If there are too many children, combine tightly coupled decisions into a coherent
+operator, retain minor steps in the parent, or use meaningful lower-level
+abstraction if depth permits. Do not hide unresolved slots inside utilities,
+move excessive declarations into an unlisted wrapper, or drop necessary behavior.
+Respect max_depth and remaining_names. At maximum depth children must be empty,
+but complete local utilities are still allowed.
+
+4. Keep dependencies local and skill interfaces explicit
+Each code field contains exactly one top-level skill function. Inside it, keep
+both direct child placeholders and fully implemented local utility functions.
+Utilities may capture parameters and locals of their owning skill and call its
+other utilities: route_load can read demands, total_cost can call route_cost,
+and publish can access incumbent. A separately versioned child skill must not
+capture its caller's locals or helpers. Pass data or callable dependencies
+explicitly, or implement needed helpers within that child itself. Refactoring
+must not leave unresolved references to the former enclosing scope.
+Preserve restrictions on global/nonlocal declarations and external effects,
+except the publication mechanism allowed by the execution contract.
+
+5. Represent only declared children as replaceable slots
+For each children entry, include exactly one matching direct nested declaration,
+with the declared name, signature, description docstring and pass body. List
+children in the same relative order as their declarations; utilities may appear
+between them. All other nested functions must have complete executable bodies,
+without placeholders requiring filling. Child names must be unique within a
+parent and must not share a binding with a utility. A leaf has children=[] and
+may still contain local utilities. Preserve the exact entry signature.
+
+6. Reuse compatible library interfaces
+Consult the catalog. Reuse a name only if role, signature and return semantics
+match. Do not promote a utility because a similarly named library skill exists.
+To reuse an existing implementation, declare its slot and omit its implementation
+entry; the harness chooses its best compatible version. Otherwise provide the
+new implementation. Include the entry and all newly introduced child skills;
+leave no new skill unimplemented and emit no unreachable implementations.
+
+7. Check before returning
+Verify the child limit for every implementation, unique matching declarations,
+complete unlisted helpers, implementations for all new skills, no hidden caller
+dependencies across skill boundaries, correct utility scoping, depth/name limits,
+and preservation of behavior and input/output/publication conventions.
+Keep this analysis internal. Return only this JSON structure:
+{"implementations":[{"name":"function_name","signature":"function_name(args)",
+"description":"one sentence stating purpose, inputs and return meaning",
+"code":"one Python skill function with complete utilities and declared child placeholders",
+"children":[{"name":"algorithmic_child_name","signature":"algorithmic_child_name(args)",
+"description":"one sentence stating purpose, inputs and return meaning"}]}]}
+
+Complete solver, library and constraints
+$context
+
+$repair

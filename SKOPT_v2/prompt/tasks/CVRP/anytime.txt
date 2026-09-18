@@ -1,0 +1,22 @@
+Anytime execution contract
+Implement exactly:
+def $signature:
+
+incumbent.solution starts as None. Publish a complete feasible solution early by
+assigning it to incumbent.solution, and publish improved feasible solutions when
+found. incumbent.submit(routes) is an equivalent submission method. Assignments
+copy the routes to the parent process, which independently validates each snapshot
+and retains the best feasible one. An invalid or worse later submission does not
+overwrite a previously retained better feasible solution.
+
+The solver has $seconds seconds for this instance, excluding process startup.
+incumbent.time_limit exposes this allowance. On timeout the evaluator stops the
+process and uses the best feasible submission. Without any feasible submission,
+timeout fails the instance. A saved feasible solution is also retained if the
+solver raises an exception. On normal return, the evaluator validates the returned
+solution and compares it with the best feasible submission. Return complete routes
+if finishing before the time limit.
+
+One evaluation means all $instance_count validation instances. The total solving
+allowance is $evaluation_seconds seconds, divided equally among those instances;
+it is not a separate $evaluation_seconds-second allowance for each instance.

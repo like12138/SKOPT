@@ -1,0 +1,13 @@
+Plain execution contract
+Implement exactly:
+def $signature:
+
+The evaluator uses only the normally returned complete solution. There is no
+incumbent publication object. The solver has $seconds seconds for this instance,
+excluding process startup. Use bounded iterations or another stopping condition
+that returns a feasible solution within this limit. Timeout without a normally
+returned feasible solution fails the instance.
+
+One evaluation means all $instance_count validation instances. The total solving
+allowance is $evaluation_seconds seconds, divided equally among those instances;
+it is not a separate $evaluation_seconds-second allowance for each instance.
