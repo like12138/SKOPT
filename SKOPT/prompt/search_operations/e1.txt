@@ -1,4 +1,0 @@
-Explore an algorithmic approach different from those represented by the selected
-algorithms. Choose one selected algorithm as base and propose a focused change
-to its framework or components that realizes this different approach.
-Keep the change within the current method's allowed scopes and actions.

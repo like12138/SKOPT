@@ -1,2 +1,0 @@
-Create an algorithm from scratch. Return exactly null base_algorithm_id,
-new_skill scope, an empty target_ids list, create action, and null source.

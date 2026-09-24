@@ -1,5 +1,0 @@
-SKOPT0 framework task: follow the scheduled action on the root framework.
-For create, build the complete two-level graph. For edit_code, focus on control
-flow, operator composition, acceptance or stopping. For edit_parameter, adjust
-tunable values used by the framework without redesigning its control flow.
-Preserve operator implementations except for necessary interface updates.

@@ -1,6 +1,0 @@
-NumPy is available as np; math, random, itertools and time are preloaded.
-Python random and np.random are externally seeded; rng is a seeded NumPy generator.
-Imports in responses are stripped before execution. Use only the available modules.
-Do not access files, networks, processes, evaluator/reference data, dynamic imports,
-dunder attributes, eval, exec, globals, or locals. Implement all algorithmic logic
-in the generated skills.

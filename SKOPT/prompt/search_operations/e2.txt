@@ -1,4 +1,0 @@
-Build on a useful organizing idea in the selected algorithms. Choose one as base,
-retain that idea, and propose a focused extension or component recombination.
-Use a disclosed donor skill when it contributes to the change; otherwise use
-null source. Respect the current method's allowed scopes and actions.

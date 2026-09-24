@@ -1,4 +1,0 @@
-Propose one focused improvement based on the selected algorithm's disclosed
-design. Choose the root for orchestration or stopping changes, or one component
-for a local heuristic change. For SKOPT2, choose a connected subgraph or edge
-when the improvement requires changing decomposition or dependencies.

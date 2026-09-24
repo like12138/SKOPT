@@ -1,7 +1,0 @@
-SKOPT2 permits framework, operator and subskill nodes in an acyclic graph,
-with every algorithm node reachable from the root framework.
-Use subskills when separate components improve reuse or decomposition;
-keep one-off helpers local when appropriate.
-Scopes: root, node, subgraph, edge, new_skill.
-Actions: create, edit_code, edit_parameter, replace, add, remove, split, merge,
-extract, inline, change_dependency. Preserve a complete executable algorithm.

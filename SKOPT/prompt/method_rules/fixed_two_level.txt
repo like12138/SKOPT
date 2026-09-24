@@ -1,5 +1,0 @@
-Exactly two levels: one root framework directly depends on one or more operators.
-Operators have empty dependencies. No subskills or other framework nodes.
-SKOPT0 follows the harness's fixed code/parameter edit schedule.
-SKOPT1 allows create, edit_code, edit_parameter, replace, add and remove, while
-preserving the two-level graph. Scopes: root, node, subgraph, edge, new_skill.
