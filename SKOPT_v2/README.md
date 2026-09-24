@@ -105,13 +105,13 @@ fitness = -objective
 ## Skill、采样与信用分配
 
 `solve_cvrp` 的不同版本就是不同 framework。名称节点与实现版本节点组成一个
-函数深度，虚拟版本代表为当前名称生成新实现。版本保存函数接口、描述、源码、
+函数深度，虚拟版本代表为当前名称生成新实现。版本保存输入签名、稳定输出语义、描述、源码、
 有序子函数槽位和评估统计；`max_depth` 记录成功组合中观察到的最大子树高度。
 实际组装仍逐路径检查当前深度，不能用较浅位置录入的版本突破深度限制。
 
 包含关系保存在版本的 `children` 中，实现关系保存在名称的 `versions` 中。
 相邻组合边的键为 `[父版本, 槽位位置, 左版本, 右版本]`，只计算一阶邻居。
-跨版本名称依赖必须保持无环。同名接口必须一致，功能语义由 prompt 明确要求；
+跨版本名称依赖必须保持无环。同名 skill 的输入签名和 output 必须一致，功能语义由 prompt 明确要求；
 harness 可机械验证接口和代码，不能证明自然语言语义完全相同。
 
 新版本暂存在候选中，只有整个验证集通过才一次性入库。失败不入库，不更新任何
@@ -173,7 +173,7 @@ prompt/
 | 阶段 | 选用的任务模板 | 输出 |
 |---|---|---|
 | 初始化 | `operators/initialize.txt` | 完整算法 `description + code` |
-| 拆分 | `common/splitter.txt` | 完整的拆分实现集合 |
+| 拆分 | `common/splitter.txt` | 含入口和拆出 skill 的完整 Python 源码 |
 | 单目标实现 | `common/implementer.txt` + 当前目标的一个算子模板 | 一个目标的新版本 |
 | 多目标实现 | `common/implementer.txt` + 各目标实际选中的算子模板 | 一次响应实现全部目标 |
 | 修复 | 保留该阶段原模板与算子，附加 `common/repair.txt` | 完整替换原响应 |
@@ -192,11 +192,13 @@ CVRP 基础描述主要沿用 `SKOPT/task/CVRP/prompt/description.txt`，并改�
 Python 代码只保留模板选择、结构化数据、函数接口及机械校验；自然语言指令、
 输出协议说明和修复指令都在上述文本文件中。校验异常字符串作为诊断数据传入修复模板。
 
-模型输出只接受 JSON；实现/拆分返回 `implementations` 数组，各元素包含
-`name, signature, description, code, children`。每个 child 包含
-`name, signature, description`，对应 code 中同顺序的直接嵌套函数声明。
-Harness 以 child 元数据覆盖占位声明及 docstring，再用选定版本填入。
-独立版本化的子 skill 必须通过参数传递数据或 callable 依赖，不能捕获调用者局部变量或隐式调用调用者的工具函数。完整实现的局部工具函数（例如 route_load、route_cost、total_cost、publish）保留在所属 skill 中，可以使用该 skill 的局部变量及其他工具函数；不列入 children，不占 child 数量、skill 名称容量或图深度，也不单独获得版本或 credit。叶子 skill 同样可以包含工具函数。Splitter 按可优化的算法决策选择抽象边界，而非机械提取所有函数；每个实现的 children 上限仍为 max_children（默认 4）。
+初始化和 implementer 输出 JSON；splitter 直接输出重构后的 Python 源码。拆出的 skill
+位于入口函数之外，并使用一行 `Role / Inputs / Output` docstring。Harness 在 splitter
+输入边界解析顶层函数及其调用关系，将它们转换为内部
+`name, signature, output, description, code, children` spec，再按原有版本树装配。
+Implementer 的每个 child 包含 `name, signature, output, description`，对应 code 中
+同顺序的直接嵌套函数声明。Harness 以 child 元数据覆盖占位声明及 docstring，再用选定版本填入。
+独立版本化的子 skill 必须通过参数传递数据或 callable 依赖，不能捕获调用者局部变量或隐式调用调用者的工具函数。完整实现的局部工具函数（例如 route_load、route_cost、total_cost、publish）保留在所属 skill 中，可以使用该 skill 的局部变量及其他工具函数；不列入 children，不占 child 数量、skill 名称容量或图深度，也不单独获得版本或 credit。叶子 skill 同样可以包含工具函数。Splitter 按可优化的算法决策选择抽象边界，而非机械提取所有函数；拆出 skill 总数超过 `max_children`（默认 4）时仍允许装配，但会将 `split_children_exceeded` 写入候选 violation、事件和汇总计数。Implementer 仍将每个实现的 children 上限作为硬约束。
 
 根目录只有入口与 engine，支持代码分布在 `config/`、`core/`、`tools/`、
 `evaluation/`、`tasks/`。新增问题时实现 `tasks/base.py` 的协议、在

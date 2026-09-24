@@ -11,6 +11,12 @@ class CVRP:
         extra = ', incumbent' if runtime == 'anytime' else ''
         return f'solve_cvrp(distance_matrix, demands, capacity{extra})'
 
+    def output(self, runtime):
+        return 'Complete feasible routes as list[list[int]], with depot 0 at both endpoints of every route'
+
+    def return_expression(self, runtime):
+        return 'routes'
+
     def load(self, path):
         raw = json.loads(Path(path).read_text(encoding='utf-8'))
         rows = raw.get('instances') if isinstance(raw, dict) else raw

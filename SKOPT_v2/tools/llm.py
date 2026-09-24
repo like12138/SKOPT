@@ -39,6 +39,50 @@ def parse_usage(raw):
     return {'input_tokens': input_tokens, 'output_tokens': output_tokens, 'total_tokens': total}
 
 
+def parse_http_error(exc, secret=None):
+    try:
+        body = exc.read(8192).decode('utf-8', errors='replace')
+    except Exception:
+        body = ''
+    if secret:
+        body = body.replace(secret, '[REDACTED]')
+    body = ' '.join(body.split())
+    error = None
+    try:
+        parsed = json.loads(body)
+        if isinstance(parsed, dict):
+            error = parsed.get('error', parsed)
+    except (TypeError, ValueError):
+        pass
+    if not isinstance(error, dict):
+        error = {}
+    headers = exc.headers or {}
+    request_id = next((headers.get(name) for name in ('x-request-id', 'request-id', 'cf-ray')
+                       if headers.get(name)), None)
+    message = error.get('message')
+    if not isinstance(message, str) or not message.strip():
+        message = body or getattr(exc, 'reason', None) or 'No response body'
+    if secret:
+        message = str(message).replace(secret, '[REDACTED]')
+    return {
+        'status': exc.code,
+        'message': ' '.join(str(message).split())[:2000],
+        'error_type': str(error.get('type'))[:200] if error.get('type') is not None else None,
+        'error_code': str(error.get('code'))[:200] if error.get('code') is not None else None,
+        'provider_request_id': str(request_id)[:500] if request_id is not None else None,
+        'body': body[:8192],
+    }
+
+
+def format_http_error(details):
+    fields = [f'HTTP {details["status"]}']
+    for label, key in (('type', 'error_type'), ('code', 'error_code'),
+                       ('request_id', 'provider_request_id'), ('message', 'message')):
+        if details.get(key):
+            fields.append(f'{label}={details[key]}')
+    return ' '.join(fields)
+
+
 class Client:
     def __init__(self, config, state, budget, directory, responses=None):
         self.config, self.state, self.budget, self.directory = config, state, budget, Path(directory)
@@ -89,7 +133,9 @@ class Client:
                     if not key:
                         raise ValueError(f'Set API key environment variable {self.config["api_key_env"]}')
                     endpoint = endpoint_url(self.config['endpoint'])
-                    payload = {'model': self.config['model'], 'messages': [{'role': 'user', 'content': prompt}], 'response_format': {'type': 'json_object'}}
+                    payload = {'model': self.config['model'], 'messages': [{'role': 'user', 'content': prompt}]}
+                    if prompt_metadata.get('phase') != 'split':
+                        payload['response_format'] = {'type': 'json_object'}
                     req = Request(endpoint, data=json.dumps(payload).encode(), headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
                     completed = queue.Queue(maxsize=1)
                     def fetch():
@@ -133,7 +179,11 @@ class Client:
                 atomic_json(record_path, record)
                 return record
             except HTTPError as exc:
-                message = f'HTTP {exc.code}'
+                details = parse_http_error(exc, os.environ.get(self.config['api_key_env']))
+                message = format_http_error(details)
+                reporting.event(self.directory, 'llm_http_error', request_id=request_id,
+                                role=role, **details)
+                reporting.emit(self.directory, f'LLM role={role} {message}')
                 if exc.code not in (408, 429) and not 500 <= exc.code < 600:
                     raise RuntimeError(message) from None
             except (URLError, TimeoutError, ConnectionError, socket.timeout):

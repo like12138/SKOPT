@@ -6,7 +6,7 @@ from . import credit
 
 
 def version_id(spec):
-    payload = json.dumps({k: spec[k] for k in ('name', 'signature', 'description', 'code', 'children')}, sort_keys=True)
+    payload = json.dumps({k: spec[k] for k in ('name', 'signature', 'output', 'description', 'code', 'children')}, sort_keys=True)
     return spec['name'] + '@' + hashlib.sha256(payload.encode()).hexdigest()[:20]
 
 
@@ -26,14 +26,16 @@ class Library:
         adjacency = {name: set() for name in names}
         for spec in list(self.state['versions'].values()) + list(specs):
             name = spec['name']
-            if name in names and names[name]['signature'] != spec['signature']:
+            contract = (spec['signature'], spec['output'])
+            if name in names and (names[name]['signature'], names[name]['output']) != contract:
                 raise ValueError(f'Interface mismatch for {name}')
-            names.setdefault(name, {'signature': spec['signature']})
+            names.setdefault(name, {'signature': spec['signature'], 'output': spec['output']})
             adjacency.setdefault(name, set()).update(c['name'] for c in spec['children'])
             for child in spec['children']:
-                if child['name'] in names and names[child['name']]['signature'] != child['signature']:
+                child_contract = (child['signature'], child['output'])
+                if child['name'] in names and (names[child['name']]['signature'], names[child['name']]['output']) != child_contract:
                     raise ValueError(f'Child interface mismatch for {child["name"]}')
-                names.setdefault(child['name'], {'signature': child['signature']})
+                names.setdefault(child['name'], {'signature': child['signature'], 'output': child['output']})
         if len(set(names) - {self.entry}) > self.config['max_names']:
             raise ValueError('Skill name capacity exceeded')
         visiting, done = set(), set()
@@ -68,7 +70,9 @@ class Library:
                 continue
             if vid not in staged['versions']:
                 name = spec['name']
-                staged['names'].setdefault(name, {'signature': spec['signature'], 'description': spec['description'], 'versions': [], 'evaluation_info': credit.empty()})
+                staged['names'].setdefault(name, {'signature': spec['signature'], 'output': spec['output'],
+                                                   'description': spec['description'], 'versions': [],
+                                                   'evaluation_info': credit.empty()})
                 staged['versions'][vid] = {**copy.deepcopy(spec), 'id': vid, 'version': len(staged['names'][name]['versions']) + 1, 'evaluation_info': credit.empty()}
                 staged['names'][name]['versions'].append(vid)
         if not used_versions <= staged['versions'].keys():
@@ -105,7 +109,9 @@ class Library:
         return max((credit.std(i) or 0.0 for i in infos), default=0.0)
 
     def catalog(self):
-        return [{'name': name, 'signature': row['signature'], 'description': row['description'], 'versions': len(row['versions'])} for name, row in self.state['names'].items()]
+        return [{'name': name, 'signature': row['signature'], 'output': row['output'],
+                 'description': row['description'], 'versions': len(row['versions'])}
+                for name, row in self.state['names'].items()]
 
     def eligible(self, name, depth, ancestors=()):
         if name in ancestors or depth > self.config['max_depth']:

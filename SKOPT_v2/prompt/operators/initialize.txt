@@ -1,26 +1,36 @@
-Initialization operator: initialize
-Design a complete algorithm from scratch for the following problem. No reference
-implementation is supplied. Choose and implement a coherent solution strategy;
-all necessary algorithmic logic must be present in this response.
+You are an expert in high-performance heuristic algorithm design for combinatorial optimization. Now you are designing algorithm for the problem below:
 
 Problem and execution contract
 $problem
 
 $execution_environment
 
-The entry function must use the required signature and return the required
-solution type. Aim for high-quality feasible solutions within the execution
-allowance. Implement any helpers as nested functions in that entry function.
-Do not leave placeholders or request future implementations. A separate splitter
-will refactor this complete solver into reusable skills before it is evaluated;
-this initialization response itself is not a skill-graph patch.
+Design a complete algorithm from scratch.
 
-Return exactly one JSON object:
+Requirements:
+
+1. Implement the required entry function using exactly the specified function signature and return exactly the required solution type and format.
+
+2. Identify the major algorithmic components that could later be independently redesigned or optimized and implement each as a named nested function inside the entry function.
+
+3. Keep potentially optimizable decisions—such as initialization, candidate generation, scoring, selection, local improvement, mutation, repair, termination, or parameter handling—encapsulated in these nested functions whenever applicable.
+
+4. The nested functions should have clear responsibilities and minimal coupling to the rest of the algorithm. The entry function body should read as a short pipeline that only calls these components.
+
+5. Use sensible default behavior so that the complete algorithm can run without requiring future modifications.
+
+6. Make concise comments for these nested functions, including a one-line docstring stating its role, inputs/outputs, and what can be further improved.
+
+7. The algorithm must contain no more than four major components.
+
+8. You may also define small helper functions inside the entry function when they improve readability, reuse, validation, or reduce code duplication. These helper functions do not count toward the four-component limit, provided that they are not independent major algorithmic stages. Note them as helper function in comments.
+
+9. Clearly distinguish major component functions from helper functions. The entry function body should remain a short, sequential pipeline that primarily invokes the major components. Helper functions should support the components rather than introduce additional high-level algorithmic logic.
+
+Your return should be exactly one JSON object:
 {"description":"one sentence summarizing the algorithm's mechanism",
 "code":"one complete Python entry function with all required logic"}
-Do not return an implementations array, Markdown fences or additional commentary.
 
-Current problem-independent constraints and library catalog
-$context
+Do not return an implementations array, Markdown fences or additional commentary.
 
 $repair

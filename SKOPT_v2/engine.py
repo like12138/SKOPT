@@ -8,7 +8,7 @@ import random
 import re
 
 from .core.library import Library
-from .core.harness import Harness
+from .core.harness import Harness, check_source
 from .core.sampling import Sampler, references, tree_signature
 from .evaluation.evaluator import evaluate, cache_key
 from .tasks import get_task
@@ -24,7 +24,7 @@ COUNTERS = ('candidate_attempts', 'initialization_attempts', 'new_version_candid
             'recombination_attempts', 'new_version_successes', 'recombination_successes',
             'new_version_failures', 'recombination_failures', 'versions_committed',
             'cache_hits', 'generation_failures', 'evaluation_failures', 'endpoint_retries',
-            'crossover_fallbacks')
+            'crossover_fallbacks', 'split_requirement_violations')
 
 
 def create_directory(config):
@@ -49,7 +49,7 @@ class Engine:
             config = self.state['config']
         else:
             self.directory = create_directory(config)
-            self.state = dict(schema='skopt-v2-1', config=config, fingerprints=fingerprints(config),
+            self.state = dict(schema='skopt-v2-2', config=config, fingerprints=fingerprints(config),
                               library=Library(config).state, elapsed=0, evaluations=0, tokens=0,
                               llm_calls=0, unknown_usage=False, initial_successes=0,
                               counters={key: 0 for key in COUNTERS}, cache={}, best=None,
@@ -110,7 +110,7 @@ class Engine:
         directory.mkdir(parents=True, exist_ok=True)
         candidate = dict(id=cid, initializing=initializing, phase='initialize' if initializing else 'implement',
                          staged=[], tree={'name': self.task.entry, 'version': None, 'children': []}, trace=[],
-                         repairs=0, response=None, pending_request=None, cases=[], operations=[], error='')
+                         repairs=0, response=None, pending_request=None, cases=[], operations=[], violations=[], error='')
         if initializing:
             self.count('initialization_attempts')
             self.count('new_version_targets')
@@ -159,7 +159,7 @@ class Engine:
                     if record.get('reason') == 'insufficient_versions_for_crossover':
                         self.count('crossover_fallbacks')
                     candidate['reference_sets'].append({'name': target['name'], 'operation': record['operation'],
-                                                       'references': [{k: p[k] for k in ('name', 'signature', 'description', 'code')} for p in parents]})
+                                                       'references': [{k: p[k] for k in ('name', 'signature', 'output', 'description', 'code')} for p in parents]})
                     self.count('new_version_targets')
                 reporting.event(self.directory, 'parent_selection', candidate_id=candidate['id'], selections=candidate['operations'][-len(targets):])
             context['reference_sets'] = candidate['reference_sets']
@@ -190,20 +190,17 @@ class Engine:
         reporting.append(self.directory / 'llm_calls.jsonl', record)
 
     def process_response(self, candidate):
-        raw = json.loads(candidate['response'])
-        if not isinstance(raw, dict):
-            raise ValueError('LLM response must be a JSON object')
         if candidate['phase'] == 'initialize':
+            raw = self.harness.parse_json_response(candidate['response'])
             tree = ast.parse(raw['code'])
             if len(tree.body) != 1 or not isinstance(tree.body[0], ast.FunctionDef) or tree.body[0].name != self.task.entry:
                 raise ValueError('Initialization must return one complete entry function')
+            check_source(raw['code'])
             candidate['generated'] = {'description': raw['description'], 'code': raw['code']}
             (self.directory / 'candidates' / candidate['id'] / 'generated.py').write_text(raw['code'], encoding='utf-8')
             candidate['phase'] = 'split'
         elif candidate['phase'] == 'split':
-            specs = self.harness.parse(raw)
-            if self.task.entry not in {s['name'] for s in specs}:
-                raise ValueError('Splitter must provide the entry implementation')
+            specs, violations = self.harness.parse_splitter(candidate['response'])
             tree = {'name': self.task.entry, 'version': None, 'children': []}
             self.harness.bind(tree, specs, [], candidate['trace'])
             if self.harness.pending(tree, specs):
@@ -217,10 +214,16 @@ class Engine:
             walk(tree)
             if not {s['name'] for s in specs} <= used:
                 raise ValueError('Splitter emitted unreachable implementations')
+            candidate['violations'].extend(violations)
+            self.count('split_requirement_violations', len(violations))
+            for violation in violations:
+                reporting.event(self.directory, 'requirement_violation', candidate_id=candidate['id'],
+                                phase='split', **violation)
             candidate['staged'], candidate['tree'] = specs, tree
             self.count('new_version_targets', len(specs) - 1)
             candidate['phase'] = 'assemble'
         else:
+            raw = self.harness.parse_json_response(candidate['response'])
             specs = self.harness.parse(raw, candidate['request_targets'], candidate['allow_new'])
             self.lib.validate_additions(candidate['staged'] + specs)
             import copy
@@ -252,7 +255,8 @@ class Engine:
         candidate['cache_key'] = cache_key(code, self.config, data_hash)
         directory = self.directory / 'candidates' / candidate['id']
         (directory / 'assembled.py').write_text(code, encoding='utf-8')
-        atomic_json(directory / 'composition.json', {'tree': candidate['tree'], 'new_versions': candidate['staged'], 'trace': candidate['trace']})
+        atomic_json(directory / 'composition.json', {'tree': candidate['tree'], 'new_versions': candidate['staged'],
+                                                     'trace': candidate['trace'], 'violations': candidate['violations']})
         candidate['phase'] = 'evaluate'
         self.save()
 
@@ -291,7 +295,8 @@ class Engine:
             stats['targets'] += 1
             stats['successful_candidates'] += int(success)
         record = dict(candidate_id=candidate['id'], kind=candidate['kind'], initializing=candidate['initializing'],
-                      evaluated=evaluated, cached=cached, operations=candidate['operations'], **result)
+                      evaluated=evaluated, cached=cached, operations=candidate['operations'],
+                      violations=candidate['violations'], **result)
         self.state['completed'].append(record)
         self.state['candidate'] = None
         self.save()

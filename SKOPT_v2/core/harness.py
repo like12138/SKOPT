@@ -1,6 +1,8 @@
 """Structured function contracts and AST-based nested placeholder assembly."""
 import ast
 import builtins
+import json
+import re
 import symtable
 from .library import version_id
 from ..tools.prompts import entry_description
@@ -8,6 +10,33 @@ from ..tools.prompts import entry_description
 MODULES = {'numpy', 'math', 'random', 'itertools', 'time', 'collections', 'heapq', 'functools', 'bisect'}
 GLOBALS = {'np', 'rng', 'math', 'random', 'itertools', 'time', 'collections', 'heapq', 'functools', 'bisect'}
 FORBIDDEN = {'exec', 'eval', 'compile', 'open', '__import__', 'input', 'breakpoint', 'globals', 'locals', 'vars', 'getattr', 'setattr', 'delattr', 'exit', 'quit'}
+SKILL_DOCSTRING = re.compile(r'Role:\s*(?P<role>.+?)\s*;\s*Inputs:\s*(?P<inputs>.+?)\s*;\s*Output:\s*(?P<output>.+)')
+EMPTY_TOOL_FENCE = re.compile(r'\A```(?:json|python)?[ \t]*\r?\n(?P<body>.*?)\r?\n```[ \t]*(?:\r?\n|\Z)', re.DOTALL | re.IGNORECASE)
+WORKED_STATUS = re.compile(r'\A>\s*\*Worked for [^*\r\n]+\*[ \t]*(?:\r?\n|\Z)', re.IGNORECASE)
+PAYLOAD_FENCE = re.compile(r'\A```(?:json|python)?[ \t]*\r?\n(?P<body>.*?)\r?\n```[ \t]*\Z', re.DOTALL | re.IGNORECASE)
+
+
+def response_payload(source):
+    """Remove only recognized provider UI wrappers while preserving the payload."""
+    if not isinstance(source, str) or not source.strip():
+        raise ValueError('LLM response must be nonempty text')
+    text = source.lstrip('\ufeff').strip()
+    while True:
+        fence = EMPTY_TOOL_FENCE.match(text)
+        if fence and fence.group('body').strip().lower() in ('', '# no tool needed'):
+            text = text[fence.end():].lstrip()
+            continue
+        status = WORKED_STATUS.match(text)
+        if status:
+            text = text[status.end():].lstrip()
+            continue
+        break
+    fence = PAYLOAD_FENCE.fullmatch(text)
+    if fence:
+        text = fence.group('body').strip()
+    if not text:
+        raise ValueError('LLM response contains no payload after removing provider wrappers')
+    return text
 
 
 def declaration(signature):
@@ -27,23 +56,44 @@ def canonical_signature(signature):
 
 
 def describe(raw):
-    name, signature, description = raw['name'], raw['signature'], raw['description']
+    name, signature, output, description = raw['name'], raw['signature'], raw['output'], raw['description']
     if not isinstance(name, str) or not name.isidentifier() or name.startswith('_'):
         raise ValueError('Skill name must be a public Python identifier')
     signature = canonical_signature(signature)
-    if declaration(signature).name != name or not isinstance(description, str) or not description.strip():
-        raise ValueError('Invalid name/signature/description')
-    return dict(name=name, signature=signature, description=description.strip())
+    if (declaration(signature).name != name or not isinstance(output, str) or not output.strip() or
+            not isinstance(description, str) or not description.strip()):
+        raise ValueError('Invalid name/signature/output/description')
+    return dict(name=name, signature=signature, output=output.strip(), description=description.strip())
+
+
+def parse_skill_docstring(function):
+    text = ast.get_docstring(function, clean=False)
+    if not isinstance(text, str) or '\n' in text:
+        raise ValueError(f'{function.name} needs one one-line Role/Inputs/Output docstring')
+    match = SKILL_DOCSTRING.fullmatch(text.strip())
+    if not match or not all(value.strip() for value in match.groupdict().values()):
+        raise ValueError(f'{function.name} has an invalid Role/Inputs/Output docstring')
+    return {key: value.strip() for key, value in match.groupdict().items()}
 
 
 class Harness:
     def __init__(self, library, task):
         self.lib, self.task = library, task
 
-    def normalize(self, raw):
+    def parse_json_response(self, source):
+        try:
+            raw = json.loads(response_payload(source))
+        except json.JSONDecodeError as exc:
+            raise ValueError(f'LLM response is not one complete JSON value: {exc}') from exc
+        if not isinstance(raw, dict):
+            raise ValueError('LLM response must be a JSON object')
+        return raw
+
+    def normalize(self, raw, *, enforce_child_limit=True):
         spec = describe(raw)
         children = [describe(c) for c in raw.get('children', [])]
-        if len(children) > self.lib.config['max_children'] or len({c['name'] for c in children}) != len(children):
+        if ((enforce_child_limit and len(children) > self.lib.config['max_children']) or
+                len({c['name'] for c in children}) != len(children)):
             raise ValueError('Too many or duplicate child slots')
         tree = ast.parse(raw['code'])
         if len(tree.body) != 1 or not isinstance(tree.body[0], ast.FunctionDef):
@@ -100,8 +150,13 @@ class Harness:
         source = ast.unparse(ast.fix_missing_locations(function)) + '\n'
         check_source(source)
         spec.update(code=source, children=children)
-        if spec['name'] == self.task.entry and spec['signature'] != canonical_signature(self.task.signature(self.lib.config['runtime'])):
-            raise ValueError('Wrong task entry signature')
+        if spec['name'] == self.task.entry:
+            expected_signature = canonical_signature(self.task.signature(self.lib.config['runtime']))
+            expected_output = self.task.output(self.lib.config['runtime'])
+            if spec['signature'] != expected_signature:
+                raise ValueError(f'Wrong task entry signature: expected {expected_signature!r}, actual {spec["signature"]!r}')
+            if spec['output'] != expected_output:
+                raise ValueError(f'Wrong task entry output: expected {expected_output!r}, actual {spec["output"]!r}')
         return spec
 
     def parse(self, response, targets=None, allow_new=True):
@@ -117,14 +172,93 @@ class Harness:
                 raise ValueError('Implement exactly the requested target names')
             for spec in specs:
                 target = expected[spec['name']]
-                if spec['signature'] != canonical_signature(target['signature']):
-                    raise ValueError('Cannot change a target signature')
+                target_signature = canonical_signature(target['signature'])
+                if spec['signature'] != target_signature:
+                    raise ValueError(f'Cannot change target {spec["name"]} signature: expected {target_signature!r}, actual {spec["signature"]!r}')
+                if spec['output'] != target['output']:
+                    raise ValueError(f'Cannot change target {spec["name"]} output: expected {target["output"]!r}, actual {spec["output"]!r}')
                 if target['depth'] >= self.lib.config['max_depth'] and spec['children']:
                     raise ValueError('Maximum function depth exceeded')
                 if not allow_new and any(c['name'] not in self.lib.state['names'] for c in spec['children']):
                     raise ValueError('This request cannot introduce unresolved child functions')
         self.lib.validate_additions(specs)
         return specs
+
+    def parse_splitter(self, source):
+        source = response_payload(source)
+        module = ast.parse(source)
+        if not module.body or any(not isinstance(node, ast.FunctionDef) for node in module.body):
+            raise ValueError('Splitter output must contain only top-level function definitions')
+        functions = {node.name: node for node in module.body}
+        if len(functions) != len(module.body):
+            raise ValueError('Splitter output contains duplicate top-level functions')
+        if self.task.entry not in functions:
+            raise ValueError('Splitter must provide the entry implementation')
+
+        metadata = {}
+        for name, function in functions.items():
+            if function.decorator_list or getattr(function, 'type_params', None):
+                raise ValueError('Decorators and type parameters are unsupported')
+            documented = parse_skill_docstring(function)
+            signature = ast.unparse(function).split(':\n', 1)[0].removeprefix('def ')
+            output = (self.task.output(self.lib.config['runtime'])
+                      if name == self.task.entry else documented['output'])
+            metadata[name] = dict(name=name, signature=canonical_signature(signature),
+                                  output=output, description=documented['role'])
+
+        table = symtable.symtable(source, '<splitter>', 'exec')
+        scopes = {child.get_name(): child for child in table.get_children() if child.get_type() == 'function'}
+        dependencies = {}
+        for name, function in functions.items():
+            referenced = set()
+            def inspect(scope):
+                for symbol in scope.get_symbols():
+                    if symbol.get_name() in functions and symbol.is_referenced() and symbol.is_global():
+                        referenced.add(symbol.get_name())
+                for child_scope in scope.get_children():
+                    inspect(child_scope)
+            inspect(scopes[name])
+            order = []
+            for node in ast.walk(function):
+                if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in referenced and node.id not in order:
+                    order.append(node.id)
+            dependencies[name] = order
+
+        reached, visiting = set(), set()
+        def visit(name):
+            if name in visiting:
+                raise ValueError('Cyclic skill dependency')
+            if name in reached:
+                return
+            visiting.add(name)
+            for child in dependencies[name]:
+                visit(child)
+            visiting.remove(name)
+            reached.add(name)
+        visit(self.task.entry)
+        if reached != set(functions):
+            raise ValueError('Splitter emitted unreachable implementations')
+
+        specs = []
+        for name, function in functions.items():
+            children = [metadata[child] for child in dependencies[name]]
+            insertion = 1 if ast.get_docstring(function, clean=False) is not None else 0
+            placeholders = []
+            for child in children:
+                placeholder = declaration(child['signature'])
+                placeholder.body = [ast.Expr(ast.Constant(child['description'])), ast.Pass()]
+                placeholders.append(placeholder)
+            function.body[insertion:insertion] = placeholders
+            raw = {**metadata[name], 'code': ast.unparse(ast.fix_missing_locations(function)) + '\n',
+                   'children': children}
+            specs.append(self.normalize(raw, enforce_child_limit=False))
+        self.lib.validate_additions(specs)
+        count = len(specs) - 1
+        violations = []
+        if count > self.lib.config['max_children']:
+            violations.append({'type': 'split_children_exceeded',
+                               'limit': self.lib.config['max_children'], 'actual': count})
+        return specs, violations
 
     def pending(self, tree, staged):
         versions = {**self.lib.state['versions'], **{version_id(s): s for s in staged}}
@@ -140,8 +274,10 @@ class Harness:
                 return
             spec = versions[node['version']]
             for child, metadata in zip(node['children'], spec['children']):
-                walk(child, depth + 1, path + [{k: spec[k] for k in ('name', 'signature', 'description')}], metadata)
-        walk(tree, 1, [], dict(name=self.task.entry, signature=self.task.signature(self.lib.config['runtime']), description=entry_description(self.lib.config['task'])))
+                walk(child, depth + 1, path + [{k: spec[k] for k in ('name', 'signature', 'output', 'description')}], metadata)
+        walk(tree, 1, [], dict(name=self.task.entry, signature=self.task.signature(self.lib.config['runtime']),
+                               output=self.task.output(self.lib.config['runtime']),
+                               description=entry_description(self.lib.config['task'])))
         return list(targets.values())
 
     def bind(self, tree, specs, staged, trace, existing_first=False):
@@ -191,8 +327,11 @@ class Harness:
                 raise ValueError('Wrong number of children')
             for child, metadata in zip(node['children'], spec['children']):
                 old = slots[metadata['name']]
-                if child['name'] != metadata['name'] or versions[child['version']]['signature'] != metadata['signature']:
-                    raise ValueError('Child interface mismatch during assembly')
+                bound = versions[child['version']]
+                expected = (metadata['name'], metadata['signature'], metadata['output'])
+                actual = (child['name'], bound['signature'], bound['output'])
+                if actual != expected:
+                    raise ValueError(f'Child interface mismatch during assembly: expected {expected!r}, actual {actual!r}')
                 function.body[function.body.index(old)] = expand(child, depth + 1, (*ancestors, node['name']))
             return function
         code = ast.unparse(ast.fix_missing_locations(expand(tree, 1, ()))) + '\n'

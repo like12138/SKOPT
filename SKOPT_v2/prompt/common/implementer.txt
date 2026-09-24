@@ -1,19 +1,17 @@
-Implement the requested reusable Python skill versions for the optimization task.
-Apply the operation assigned to each target below. Return one JSON object only,
-without Markdown or explanatory text outside the object.
+Implement the requested reusable Python function and other metadata for the optimization task.
+Apply the operation assigned to each target below. Return one JSON object only, without Markdown or explanatory text outside the object.
 
 Problem and execution contract
 $problem
 
 $execution_environment
 
-Skill implementation protocol
-Keep every target's name, signature, input meaning and return contract. References
-are alternative implementations of that same interface, not functions to execute
-together. Use the ancestor signatures and descriptions to understand each target's
-role in the algorithm. Make every proposed change concrete in the executable code.
+Implementation protocol
+Keep every target's name, signature, input meaning and output contract. References are alternative implementations of that same interface, not functions to execute together. Use the ancestor signatures, outputs and descriptions to understand each target's role in the algorithm. Make every proposed change concrete in the executable code.
 
-Each code field contains exactly one top-level skill function. Only meaningful,
+TODO: 这部分拆解出来？use the ancestor signatures and descriptions to understand each target's role in the algorithm.
+
+Each code field contains exactly one top-level reusable function. Only meaningful,
 independently evolvable algorithmic operators belong in children. For each entry,
 write one direct nested placeholder with matching name, signature, description
 and pass, in the same relative order as children. The harness replaces only
@@ -47,9 +45,11 @@ The request supplies allow_new_children and limits computed by the harness:
 
 Return exactly:
 {"implementations":[{"name":"target_name","signature":"target_name(args)",
+"output":"one sentence stating the stable return type and semantics",
 "description":"one sentence stating purpose, inputs and return meaning",
 "code":"def target_name(args): ...","children":[
 {"name":"child_name","signature":"child_name(args)",
+"output":"one sentence stating the stable return type and semantics",
 "description":"one sentence stating purpose, inputs and return meaning"}]}]}
 Include each requested target exactly once, with no extra implementations.
 Child metadata is authoritative: the harness uses it to replace slot declarations

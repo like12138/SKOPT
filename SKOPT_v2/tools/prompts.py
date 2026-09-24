@@ -46,6 +46,7 @@ def request(phase, context, task, config, instance_count, *, repair=False):
         load(f'tasks/{config["task"]}/description.txt'),
         load(f'tasks/{config["task"]}/{config["runtime"]}.txt',
              signature=task.signature(config['runtime']),
+             returns=task.return_expression(config['runtime']),
              seconds=config['evaluation_seconds'] / instance_count,
              instance_count=instance_count, evaluation_seconds=config['evaluation_seconds'])))
     environment = load('common/execution_environment.txt')
@@ -61,6 +62,15 @@ def request(phase, context, task, config, instance_count, *, repair=False):
         operations.append({'name': task.entry, 'operation': 'initialize', 'template': template})
     elif phase == 'split':
         template = 'common/splitter.txt'
+        solver = data['solver']
+        catalog = data['library']
+        values.update(
+            description=solver['description'],
+            code=solver['code'],
+            skill_lib_summary='\n'.join(
+                f'{row["name"]} | {row["signature"]} | {row["output"]} | {row["description"]}'
+                for row in catalog) or '(empty)',
+            remaining_name_budget=data['remaining_names'])
     else:
         template = 'common/implementer.txt'
         targets = [t['name'] for t in data['targets']]
@@ -83,6 +93,6 @@ def request(phase, context, task, config, instance_count, *, repair=False):
         values['operation_instructions'] = '\n\n'.join(instructions)
     prompt = load(template, **values) + '\n'
     return {'prompt': prompt, 'prompt_metadata': {
-        'layout': 'scoped-v1', 'phase': phase, 'task': config['task'],
+        'layout': 'scoped-v2', 'phase': phase, 'task': config['task'],
         'runtime': config['runtime'], 'repair': bool(repair),
         'templates': templates, 'operators': operations}}

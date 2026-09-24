@@ -1,12 +1,5 @@
-Execution environment
-Python provides NumPy as np; rng is a seeded NumPy generator. math, random,
-itertools, time, collections, heapq, functools and bisect are also preloaded.
-Python random and np.random are externally seeded. Imports of numpy or these
-standard modules are allowed inside functions; other imports are rejected.
+Execution environment:
 
-Implement the algorithm in Python functions using the supplied instance inputs.
-Do not access files, networks, processes, evaluator internals or reference data.
-Do not embed validation instances or expected solutions. Do not use dynamic code
-execution, global/nonlocal declarations, classes, decorators, private attributes,
-undeclared globals or print-based communication. Follow the problem-specific
-output and execution contract below.
+Implement the algorithm in Python functions using the supplied instance inputs. Do not access files, networks, processes or reference data. Do not use dynamic code execution, global/nonlocal declarations, classes, decorators, private attributes, undeclared globals or print-based communication. The following identifiers are forbidden: exec, eval, compile, open, __import__, input, breakpoint, globals, locals, vars, getattr, setattr, delattr, exit and quit. Follow the problem-specific output and execution contract.
+
+Python provides NumPy as np; rng is a seeded NumPy generator. math, random, itertools, time, collections, heapq, functools and bisect are also preloaded. Python random and np.random are externally seeded. Imports are allowed only inside functions and only from numpy, math, random, itertools, time, collections, heapq, functools and bisect. Relative imports, wildcard imports and all other modules are rejected.
