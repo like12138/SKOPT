@@ -1,294 +1,377 @@
-# SKOPT_v2：基于可组合函数 Skill 的自动算法设计
+# SKOPT_v2：基于 Skill Library 的自动算法优化
 
-从空 skill library 开始，由 LLM 生成算法并拆分为包含子函数占位声明的
-Python 函数。初始化获得指定数量的可行算法后，在名称/版本图上采样，
-通过已有版本重新组合，或实现新的函数版本，持续优化验证集 fitness。
-不导入旧 SKOPT/BEAM 搜索实现，不读取或评估测试集。
+SKOPT_v2 使用大语言模型生成、拆分和改进算法，并把可复用的算法组件保存为带多个实现版本的 **skill library**。搜索过程从若干初始化算法开始，在已有 skill 版本之间进行组合采样，或要求 LLM 为指定 skill 生成新版本，再通过验证集评估结果更新各节点、版本和组合边的统计信息。
 
-## 快速开始
+当前内置任务为 CVRP（容量约束车辆路径问题），支持 `plain` 和 `anytime` 两种算法运行模式。
 
-在仓库根目录执行（Python 3.10+，当前已在 Python 3.13 / Windows 验证）：
+## 主要特性
+
+- 从空 library 开始自动生成初始化算法。
+- 使用 splitter 将完整算法拆分成入口函数和可复用 skill。
+- 使用 implementer 每次实现一个目标 skill，并可提出值得固化的新组件。
+- 同一 skill 可以保存多个实现版本，但必须保持相同的函数签名和输出语义。
+- 支持基于节点统计或相邻组件边统计的组合采样。
+- 纯重组候选采用无放回搜索，避免重复评估相同的版本树组合。
+- 使用独立子进程运行生成代码，支持求解超时、结果校验和 anytime incumbent。
+- 保存完整 prompt、原始 LLM 响应、候选代码、组合树、评估记录和断点状态。
+- 控制台日志同步写入实验目录下的 `run.log`。
+
+## 环境准备
+
+建议使用 Python 3.12 或更高版本。在仓库根目录 `auto_form` 下执行：
 
 ```powershell
 python -m pip install -r SKOPT_v2/requirements.txt
-python -m SKOPT_v2 --validate
+```
 
+默认验证数据为：
+
+```text
+SKOPT_v2/data/cvrp/validation.json
+```
+
+可以先验证配置和数据是否可用，不会调用 LLM：
+
+```powershell
+python -m SKOPT_v2 --validate
+```
+
+该命令会输出最终配置、验证实例数量，以及每个实例分配到的求解时间。
+
+## 连接 LLM 服务
+
+SKOPT_v2 调用 OpenAI-compatible Chat Completions 接口。PowerShell 中可以这样设置：
+
+```powershell
 $env:SKOPT_API_ENDPOINT = "https://your-provider.example/v1"
 $env:SKOPT_MODEL = "gpt-5.4-mini"
-$env:SKOPT_API_KEY = "your-key"
+$env:SKOPT_API_KEY = "your-api-key"
+```
+
+然后启动实验：
+
+```powershell
 python -m SKOPT_v2 --runtime anytime --execute-llm
+```
+
+或者运行普通返回模式：
+
+```powershell
 python -m SKOPT_v2 --runtime plain --execute-llm
 ```
 
-Endpoint 使用 OpenAI-compatible Chat Completions。三个生成阶段都请求普通文本并返回
-Python 源码，不要求 provider 支持 `response_format`。支持完整 `/chat/completions`
-URL、`/v1` URL 或服务根 URL。
-可以用 `--endpoint`、`--model` 覆盖环境变量，密钥只从环境变量读取。
-环境变量名称由 `api_key_env` 配置，默认 `SKOPT_API_KEY`。
-`--execute-llm` 用于明确区分在线执行与离线响应回放。
+`SKOPT_API_ENDPOINT` 可以是服务根地址、以 `/v1` 结尾的地址，或完整的 `/chat/completions` 地址。API key 只从环境变量读取，不会写入结果文件。
 
-## 默认参数与预算
+也可以通过命令行指定 endpoint 和模型：
+
+```powershell
+python -m SKOPT_v2 `
+  --endpoint "https://your-provider.example/v1" `
+  --model "gpt-5.4-mini" `
+  --runtime anytime `
+  --execute-llm
+```
+
+## 配置实验
+
+默认配置位于 [`config/default.json`](config/default.json)。当前主要默认值如下：
 
 | 参数 | 默认值 | 含义 |
 |---|---:|---|
-| `initial_algorithms` | 10 | 初始化须得到的成功算法数，失败和重复候选不补足数量 |
-| `max_depth` | 3 | Framework、Component、Subcomponent 三个函数深度 |
-| `max_names` | 30 | 不包含任务入口的 skill 名称容量；实现版本不限 |
-| `max_children` | 4 | 每个版本最多四个声明在 children 中的算法算子槽位（局部工具函数不计入） |
-| `sampling` | node | `node` 或 `edge` |
-| `exploration` / `temperature` | 1 / 1 | 节点探索系数 C 与 softmax 温度 |
-| `evaluations` | 30 | 完整验证集评估次数，包含初始化和评估失败 |
-| `wall_seconds` | 7200 | 累计实验时间，包含生成、重试、拆分、评估和保存 |
-| `tokens` | 10000000 | 所有已返回 LLM 请求的输入加输出 token |
-| `evaluation_seconds` | 120 | **一个完整数据集评估的求解额度** |
-| `startup_seconds` | 30 | 每个实例子进程启动等待上限，另计实验耗时 |
-| `api_timeout` | 300 | 每次 API 请求的网络超时 |
-| `api_max_retries` | null | endpoint 默认无限重试；0 表示不重试 |
-| `repair_retries` | 2 | 一个阶段的无效 LLM 输出最多额外修复两次 |
-| `seed` | 42 | 图采样与算法运行随机种子 |
+| `task` | `CVRP` | 当前实验任务 |
+| `runtime` | `plain` | `plain` 或 `anytime` |
+| `initial_algorithms` | 10 | 初始化阶段要求获得的成功算法数量 |
+| `max_depth` | 3 | skill 组合树的最大函数深度 |
+| `max_names` | 30 | 除任务入口外最多保存的 skill 名称数 |
+| `max_children` | 4 | 单个实现允许声明的最大 child skill 数 |
+| `sampling` | `node` | `node` 或 `edge` 采样 |
+| `exploration` | 1.0 | 采样分数中的探索系数 |
+| `temperature` | 1.0 | softmax 采样温度 |
+| `evaluations` | 1000 | 完整验证集实际评估次数上限 |
+| `wall_seconds` | 72000 | 整个实验累计运行时间上限 |
+| `tokens` | 10000000 | 已返回 LLM 请求的累计 token 上限 |
+| `evaluation_seconds` | 120 | 一次完整验证集评估的总求解时间 |
+| `startup_seconds` | 5 | 每个实例的子进程启动等待上限 |
+| `api_timeout` | 300 | 单次 LLM HTTP 请求超时 |
+| `api_max_retries` | `null` | API 失败重试上限；`null` 表示无限重试 |
+| `repair_retries` | 2 | 无效 LLM 输出允许的额外修复次数 |
+| `seed` | 42 | 搜索采样和候选运行的随机种子 |
 
-三类实验预算同时生效，任意达到上限时停止启动新的阶段。允许正在进行的
-LLM 请求返回，或正在进行的**整个数据集评估**完成，然后停止。响应先记录
-usage；评估先记录结果、更新成功算法 credit，再检查停止条件。
-初始化失败会继续无参考生成，但预算到达时可在未得到 10 个成功算法前停止。
+### 三种不同的时间概念
 
-生成/结构校验失败不占评估次数；实际执行验证集的失败算法占一次。
-缓存命中不占评估次数、不更新 credit、不增加初始化成功数量。
-缓存键包括去除注释/docstring 后的 AST、数据指纹、运行模式、时限和种子。
-更一般的语义等价不作自动判断。
+请特别注意以下参数并不相同：
 
-API 连接错误、超时、HTTP 408/429/5xx 按 1、2、4…最多 30 秒退避重试。
-重试间检查实验预算，401/403 等非暂时 HTTP 错误直接保存现场并报错。
-格式错误进入候选修复流程，不当成 endpoint 连接错误。
-服务端 usage 缺失且启用 token 预算时，以 `token_usage_unavailable` 保存并停止；
-不会将未知用量当作零。没有返回结果的请求可能在服务端发生费用，无法追溯的
-消耗不计作已知 token。
+- `wall_seconds`：整个实验的累计用时上限，包括 LLM 请求、重试、代码处理、评估和保存。
+- `evaluation_seconds`：一次候选算法在**整个验证集**上的总求解额度。如果验证集有 `N` 个实例，每个实例获得 `evaluation_seconds / N` 秒。
+- `api_timeout`：一次 LLM HTTP 请求最多等待多久。网络超时会按照重试策略处理。
 
-通过 JSON 配置覆盖默认值，路径相对该配置文件解析；命令行路径相对当前目录：
+`evaluations`、`wall_seconds` 和 `tokens` 是实验预算，任意一项耗尽都会停止启动新的阶段。可以在自定义配置中将某一项设为 `null` 来关闭，但三项不能全部关闭。
+
+### 使用自定义配置
+
+例如新建 `experiment.json`：
+
+```json
+{
+  "runtime": "anytime",
+  "sampling": "edge",
+  "initial_algorithms": 10,
+  "evaluations": 30,
+  "wall_seconds": 7200,
+  "tokens": 1000000,
+  "evaluation_seconds": 120,
+  "model": "gpt-5.4-mini"
+}
+```
+
+运行：
 
 ```powershell
-python -m SKOPT_v2 --config experiment.json --sampling edge --execute-llm
-python -m SKOPT_v2 --evaluations 30 --wall-seconds 7200 --tokens 10000000 --api-max-retries 5 --execute-llm
+python -m SKOPT_v2 --config experiment.json --execute-llm
 ```
 
-配置中将某项预算设为 `null` 可关闭它，至少保留一项。
-仅有评估预算时，持续生成失败或重复候选不会消耗该预算，因此推荐保留时间上限。
+配置文件中的 `data` 和 `results` 路径相对于该配置文件解析；命令行传入的路径相对于当前工作目录解析。命令行参数会覆盖默认配置或自定义配置，例如：
 
-## CVRP 与两个执行版本
+```powershell
+python -m SKOPT_v2 `
+  --runtime anytime `
+  --sampling edge `
+  --evaluations 30 `
+  --wall-seconds 7200 `
+  --api-max-retries 5 `
+  --execute-llm
+```
 
-默认只加载 `BEAM/data/validation.json`。该文件当前包含两个实例，
-每个 50 个客户和一个仓库，没有 reference cost。
+## CVRP 算法接口
 
-- `plain`：`solve_cvrp(distance_matrix, demands, capacity)`，正常返回路线。
-- `anytime`：`solve_cvrp(distance_matrix, demands, capacity, incumbent)`，
-  通过 `incumbent.solution = routes` 或 `incumbent.submit(routes)` 提交路线，
-  `incumbent.time_limit` 为当前实例额度（秒）。
+### Plain 模式
 
-N 个实例分别获得 `evaluation_seconds / N` 秒，因此当前默认每个 60 秒。
-子进程 ready 握手后开始求解计时，启动开销不占求解额度，但占实验总时间。
-各实例独立执行；未使用的份额不转移。输入为 NumPy 距离矩阵、需求数组和容量。
-输出为包含仓库 0 的路线列表，例如 `[[0, 1, 4, 0], [0, 2, 3, 0]]`。
-每个客户恰好访问一次，各路线满足容量，按原始矩阵独立重算路线长度，不自动修复。
+```python
+def solve_cvrp(distance_matrix, demands, capacity):
+    ...
+    return routes
+```
 
-Anytime 在父进程验证每次提交，始终保留最佳可行解；无效或较差的新提交不会覆盖它。
-正常返回的解也参与比较。超时或算法异常时，已经提交的可行解仍可使用。
-Plain 超时没有可用返回值，判为失败。全部实例可行时：
+算法必须在时间限制内正常返回完整可行路线。
+
+### Anytime 模式
+
+```python
+def solve_cvrp(distance_matrix, demands, capacity, incumbent):
+    ...
+    incumbent.submit(routes)
+    # 也可以使用 incumbent.solution = routes
+    ...
+    return routes
+```
+
+`incumbent.time_limit` 是当前实例的求解额度。每次提交都会由父进程验证，系统始终保留目前成本最低的可行解。因此，即使算法随后超时或抛出异常，之前提交的最佳可行解仍可作为该实例的结果。
+
+路线格式示例：
+
+```python
+[[0, 1, 4, 0], [0, 2, 3, 0]]
+```
+
+评估器要求：
+
+- 每条路线以仓库 `0` 开始并结束；
+- 每个客户恰好出现一次；
+- 每条路线的总需求不超过车辆容量；
+- 路线距离使用原始距离矩阵重新计算。
+
+当验证集中的所有实例都得到可行解时：
 
 ```text
-objective = mean(每个实例的总路线长度)
-fitness = -objective
+objective = 所有实例路线总成本的平均值
+fitness   = -objective
 ```
 
-提供 np、rng、math、random、itertools、time、collections、heapq、functools、bisect。
-各实例使用固定且不同的种子，候选间一致。子进程隔离和 AST 检查不是操作系统安全
-沙箱；生成代码仅应在合适的实验环境执行。运行器限制捕获的文本输出，并清理超时进程。
+因此 fitness 越大越好。执行环境预加载 `numpy`、`math`、`random`、`time`、`itertools`、`collections`、`heapq`、`functools` 和 `bisect`。
 
-## Skill、采样与信用分配
+## 一次搜索如何进行
 
-`solve_cvrp` 的不同版本就是不同 framework。名称节点与实现版本节点组成一个
-函数深度，虚拟版本代表为当前名称生成新实现。版本保存输入签名、稳定输出语义、描述、源码、
-有序子函数槽位和评估统计；`max_depth` 记录成功组合中观察到的最大子树高度。
-实际组装仍逐路径检查当前深度，不能用较浅位置录入的版本突破深度限制。
+### 1. 初始化
 
-包含关系保存在版本的 `children` 中，实现关系保存在名称的 `versions` 中。
-相邻组合边的键为 `[父版本, 槽位位置, 左版本, 右版本]`，只计算一阶邻居。
-跨版本名称依赖必须保持无环。同名 skill 的输入签名和 output 必须一致，功能语义由 prompt 明确要求；
-harness 可机械验证接口和代码，不能证明自然语言语义完全相同。
+在 library 尚未达到 `initial_algorithms` 个成功初始化算法之前，每个候选依次经历：
 
-新版本暂存在候选中，只有整个验证集通过才一次性入库。失败不入库，不更新任何
-节点/边 credit。一次成功评估向 ROOT、参与的名称/版本和相邻边分配同一个 fitness，
-每个节点或边在同一评估中只计一次。`n` 为有效完整评估次数，`m2` 用于在线方差计算：
+1. initializer 生成完整入口函数；
+2. splitter 将值得独立优化的组件拆成顶层函数；
+3. harness 解析函数及其调用关系，转换为内部 skill spec；
+4. harness 重新装配完整入口算法；
+5. 在整个验证集上评估；
+6. 只有可行候选才将实际使用的版本一次性提交到 library。
 
-```text
-best = 最大 fitness
-average = 有效完整评估 fitness 均值
-exploitation = 样本 std（n >= 2），否则继承当前包含路径的父节点
-score_v = best + average + C * exploitation
-score_e = best + average
-```
+生成失败、格式校验失败和修复失败不会占用 evaluation；真正开始运行验证集的失败算法会占用一次 evaluation。缓存命中不会再次占用 evaluation，也不会重复更新 credit。
 
-ROOT 不足两次有效结果时探索项为 0。两次及以上结果相同，std=0 是有效值。
-虚拟版本 best/average 为当前 ROOT average，探索项为所有真实节点最大可用 std
-乘以函数深度。未评估的边使用端点统计均值，包括虚拟端点。
-`exploitation` 存盘值表示最近更新路径，采样时会重新按当前路径计算父节点继承，
-避免共享节点只有一个固定父节点的假设。
+### 2. 采样与改进
 
-节点模式按分数 softmax 抽取版本；边模式在同父版本的邻接边候选中采样并屏蔽
-端点冲突的边，直到相邻槽位一致。没有相邻边时回退节点采样。根版本用节点采样。
+初始化完成后，采样器从当前版本图中构造候选版本树：
 
-需要实现时，e1/e2/m1/m2 等概率选择。父代限同名版本，按 best fitness 降序排名，
-轮盘赌权重严格为 `1/rank`。e1/e2 无放回选择两个参考版本，m1/m2 选择一个。
-不足两个版本的 crossover 降级为无参考生成，并记录原因。
+- 如果所有位置都绑定了已有版本，该候选是 `recombination`；
+- 如果某个位置采到虚拟版本 `None`，该候选是 `new_version`，由 implementer 生成新实现。
 
-Implementer 每次只实现一个目标，可同时返回完整实现的顶层 proposed components；
-harness 从直接函数调用推导依赖，并在深度或名称容量不允许固化时将 proposal 机械内联。
-已有 library skill 只按通用名称调用，由 harness 选取约束内 best 版本。
-图采样已经绑定的版本保持不变。
-初始化先生成完整代码，再调用 splitter，随后只评估拆分组装后的代码。merger 不启用。
+纯重组候选在采样过程中排除已经出现过的完整版本树。如果先采到的分支最终组成一个已用组合，采样器会回退并继续按加权无放回顺序寻找其他组合。包含 `None` 的候选不会在此阶段按组合签名排除，因为 LLM 尚未生成最终实现。
 
-## Prompt 与模块
+### 3. Skill library
 
-全部 prompt 正文集中存放于 `prompt/`，按共享规则、算子、问题三个层次组织：
+每个 skill 版本保存：
+
+- 通用名称；
+- 函数签名；
+- 输出语义；
+- 职责描述；
+- Python 源码；
+- 有序 child skill 槽位；
+- 历史评估统计。
+
+同名 skill 的签名和输出语义必须保持一致。Implementer 在代码中只调用 library 里的通用函数名，不指定版本；harness 会在当前深度和无环约束下绑定 best fitness 最高的可用版本。
+
+成功候选会把同一个 fitness 分配给 ROOT、实际参与的名称、版本以及相邻 child 组合边。失败候选不会入库，也不会更新这些统计。
+
+## Prompt 管理
+
+所有自然语言 prompt 都保存在 [`prompt/`](prompt/) 下：
 
 ```text
 prompt/
 ├─ common/
-│  ├─ implementer.txt           # Skill 实现协议、A/B 限制、输出格式
-│  ├─ splitter.txt              # 初始化算法拆分、抽象和名称复用
-│  ├─ execution_environment.txt # Python 执行环境和代码约束
-│  └─ repair.txt                # 按原任务修复无效响应
+│  ├─ execution_environment.txt
+│  ├─ implementer.txt
+│  ├─ repair.txt
+│  └─ splitter.txt
 ├─ operators/
-│  ├─ initialize.txt            # 无参考生成完整算法
-│  ├─ fresh.txt                 # 无参考生成指定函数的新版本
-│  ├─ e1.txt                    # 两个参考版本，探索不同算法机制
-│  ├─ e2.txt                    # 两个参考版本，提炼并合成新实现
-│  ├─ m1.txt                    # 一个参考版本，修改算法逻辑
-│  └─ m2.txt                    # 一个参考版本，修改参数或评分表达式
+│  ├─ initialize.txt
+│  ├─ fresh.txt
+│  ├─ e1.txt
+│  ├─ e2.txt
+│  ├─ m1.txt
+│  └─ m2.txt
 └─ tasks/CVRP/
-   ├─ description.txt           # 输入、可行性、成本与评估目标
-   ├─ plain.txt                 # plain 签名、返回值、限时
-   └─ anytime.txt               # anytime 签名、解提交、限时
+   ├─ description.txt
+   ├─ plain.txt
+   └─ anytime.txt
 ```
 
-每次请求由 `tools/prompts.py` 选择模板并注入结构化上下文：
+不同阶段的作用如下：
 
-| 阶段 | 选用的任务模板 | 输出 |
+| 阶段 | 角色 | 输出 |
 |---|---|---|
-| 初始化 | `operators/initialize.txt` | 含一个完整入口函数的 Python 源码 |
-| 拆分 | `common/splitter.txt` | 含入口和拆出 skill 的完整 Python 源码 |
-| 单目标实现 | `common/implementer.txt` + 当前目标的一个算子模板 | 目标及可选 proposed components 的 Python 源码 |
-| 修复 | 保留该阶段原模板与算子，附加 `common/repair.txt` | 完整替换原响应 |
+| `initialize` | 生成完整的初始算法 | Python 源码 |
+| `split` | 拆分入口函数和可复用组件 | 多个顶层 Python 函数 |
+| `implement` | 为一个目标 skill 生成新版本 | 目标函数及可选 proposed components |
+| `repair` | 根据 harness 错误修正上一次输出 | 完整替换响应 |
 
-各阶段共用执行环境、CVRP 基础描述及当前运行模式的模板。单目标不会读取未选中的
-算子文本；存在多个 pending targets 时会依次发起单目标 implementer 请求。
-初始化不加载 skill 实现协议或进化算子；splitter 不加载进化算子。修复保持原算子及
-参考版本；crossover 降级时只加载 `fresh.txt`，原始请求算子仍在父代选择日志中保留。
+LLM 不需要返回 JSON。Initializer、splitter 和 implementer 都直接返回 Python 源码；harness 会剥离常见的 Markdown 代码围栏和无关外围文本，再解析顶层函数、docstring 和函数引用关系。
 
-CVRP 基础描述主要沿用 `SKOPT/task/CVRP/prompt/description.txt`，并改为验证集平均
-路线长度及负 fitness。两个执行模式的文本按新版运行器重写：plain 有限时；120 秒
-属于整个数据集；子进程启动不占求解额度；anytime 保留最佳可行提交。运行时读取
-新版自身的文件，不依赖旧 SKOPT 的 prompt。`description.txt` 首段同时作为入口函数
-的简短描述，消除 harness 中硬编码的自然语言任务说明。
+每个请求实际使用的模板、完整拼接 prompt、原始响应、token usage、重试次数和 provider request id 都会保存在结果目录中，因此实验结果可以准确追溯到当时使用的 prompt。
 
-Python 代码只保留模板选择、结构化数据、函数接口及机械校验；自然语言指令、
-输出协议说明和修复指令都在上述文本文件中。校验异常字符串作为诊断数据传入修复模板。
+## 日志与结果目录
 
-初始化、splitter 和 implementer 都直接输出 Python 源码。Splitter 拆出的 skill 以及
-implementer 提议固化的 component 位于目标函数之外，并使用一行
-`Role / Inputs / Output` docstring。Harness 在输入边界解析顶层函数及其直接调用关系，
-将它们转换为内部 `name, signature, output, description, code, children` spec，再按版本树装配。
-Implementer 对已有 library skill 只写通用名称调用，不返回其定义；harness 使用当前
-位置可装配且 best fitness 最高的版本。普通 helper 保持完整的嵌套函数。
-独立版本化的子 skill 必须通过参数传递数据或 callable 依赖，不能捕获调用者局部变量或隐式调用调用者的工具函数。完整实现的局部工具函数（例如 route_load、route_cost、total_cost、publish）保留在所属 skill 中，可以使用该 skill 的局部变量及其他工具函数；不列入 children，不占 child 数量、skill 名称容量或图深度，也不单独获得版本或 credit。叶子 skill 同样可以包含工具函数。Splitter 按可优化的算法决策选择抽象边界，而非机械提取所有函数；拆出 skill 总数超过 `max_children`（默认 4）时仍允许装配，但会将 `split_children_exceeded` 写入候选 violation、事件和汇总计数。Implementer 仍将每个实现的 children 上限作为硬约束。
-
-根目录只有入口与 engine，支持代码分布在 `config/`、`core/`、`tools/`、
-`evaluation/`、`tasks/`。新增问题时实现 `tasks/base.py` 的协议、在
-`tasks.TASKS` 注册适配器，并新增 `prompt/tasks/<任务名>/` 下的描述和运行模式模板；
-任务决定入口、输入和解的成本校验，
-搜索、预算、LLM、持久化模块共用。当前内置适配器只有 CVRP。
-
-## 日志、结果和断点续跑
-
-目录使用北京时间，模型名称中的路径分隔符等字符会替换为下划线：
+默认结果目录为：
 
 ```text
-SKOPT_v2/results/CVRP/anytime/gpt-5.4-mini/20260910_000456_932050/
-├─ config.json
-├─ summary.json
-├─ checkpoint.json
-├─ library.json
-├─ events.jsonl
-├─ evaluations.jsonl
-├─ llm_calls.jsonl
-├─ requests/<请求编号>.json
-├─ best.py
-└─ candidates/<候选编号>/
-   ├─ generated.py             # 初始化生成的完整代码
-   ├─ assembled.py             # 使用记录的版本组装后的代码
-   ├─ composition.json         # 组合树、暂存新版本与采样轨迹
-   └─ result.json
+SKOPT_v2/results/<TASK>/<runtime>/<model>/<北京时间戳>/
 ```
 
-控制台每次完整评估后打印北京时间、实验耗时、预计剩余时间、评估次数、best/current
-fitness；没有可行解时打印简短错误。等待 LLM 和求解器时每 15 秒打印进度。
-ETA 使用可用预算的消耗速度估计最早到达的上限，不能保证准确。
+典型结构：
 
-Summary 区分新版本实现候选次数、目标版本数、实现请求和修复次数、纯重组合候选
-次数、各类成功/失败、实际入库版本、重复/缓存、初始化进度、算子目标与成功归因、
-失败原因、token、LLM 调用、求解进程耗时、最优值轨迹和停止原因。
-初始化根版本在生成时计入目标数，splitter 成功返回的额外组件加入目标数。
-多目标候选只增加一次候选次数，但增加多个目标数；修复不重复增加目标数。
-`evaluations.jsonl` 包含所有完成候选，使用 `evaluated/cached` 区分真实数据集调用。
-算子统计按目标归因，一个候选可以归因到多个算子。
-`actual_evaluations_by_origin` 和 `unique_feasible_algorithms_by_origin` 分别按新版本实现/
-纯重组合统计实际评估数与去重后的可行算法数；它们排除缓存命中，便于分析真正的新算法。
-`backend` 区分在线 endpoint 与离线回放；离线 usage 来自响应文件，不是实际服务商消耗。
+```text
+config.json                 # 本次实验最终配置
+summary.json                # 汇总统计与停止原因
+checkpoint.json             # 断点状态和唯一计数真源
+library.json                # 当前 skill library
+run.log                     # 与终端同步的文本日志
+events.jsonl                # 搜索过程事件
+evaluations.jsonl           # 所有已完成候选结果
+llm_calls.jsonl             # LLM 请求汇总日志
+requests/
+  00000001.json             # 完整 prompt、原始响应和调用元数据
+best.py                     # 当前最佳可运行算法
+candidates/
+  000001/
+    generated.py            # 初始化器生成的原始完整算法（如适用）
+    assembled.py            # harness 最终装配代码
+    composition.json         # 版本树、采样轨迹和新版本
+    result.json              # 候选评估结果
+```
+
+终端和 `run.log` 会记录：
+
+- 每次调用的 LLM 角色；
+- API 失败时的重试次数和错误；
+- 候选开始执行整个数据集评估；
+- 整个数据集评估完成后的 elapsed、ETA、evaluation、best/current fitness；
+- 实验最终状态和结果目录。
+
+不会在每个实例评估完成时单独打印进度。等待 LLM 或求解器期间的 heartbeat 只用于保存 checkpoint。
+
+## 断点续跑
+
+使用已有实验目录恢复：
 
 ```powershell
-python -m SKOPT_v2 --resume "SKOPT_v2/results/CVRP/anytime/gpt-5.4-mini/20260910_000456_932050" --execute-llm
+python -m SKOPT_v2 `
+  --resume "SKOPT_v2/results/CVRP/anytime/gpt-5.4-mini/20260924_120000_000000" `
+  --execute-llm
 ```
 
-恢复使用 checkpoint 中保存的配置，检查数据和所有 prompt 指纹，不接受运行配置
-覆盖。随机状态、阶段游标、已返回响应、已完成实例和累计预算一并恢复。
-指纹递归覆盖 `prompt/` 下的全部 `.txt`，新增、删除或修改子目录模板都会被检测。
-本次目录与指令调整改变了实验 prompt，旧扁平布局的 checkpoint 不能直接在新版代码
-下续跑；请为新版 prompt 新建实验，旧实验结果保留，不自动混用两套指令。
-已完成实例不重跑，整个数据集只计一次，credit 只更新一次。累计实验耗时不包含停机。
-未完成的请求或实例会重新执行；预算已经耗尽则不启动新阶段。
-按 Ctrl+C 保存并退出，强制结束只能恢复到最近持久化点。
+恢复时必须使用 checkpoint 中保存的配置，不能再同时提供 `--config` 或其他配置覆盖参数。程序还会验证数据和全部 prompt 文件的指纹；如果 prompt、数据或离线响应文件发生变化，会拒绝把不同实验语义混入同一个结果目录。
 
-`requests/*.json` 为响应持久化原始记录；响应返回后即原子写入，随后更新 checkpoint。
-若恰好在两者之间中断，恢复时复用记录、补记 token。`checkpoint.json` 是唯一计数
-真源，`evaluations.jsonl` 会由它重建，避免重复计数。日志事件可能出现中断窗口内
-的重复事件，可用 candidate_id/request_id 关联去重。密钥不写入日志或 checkpoint。
-每次请求的 `prompt_metadata` 保存模板清单、阶段、运行模式、是否修复，以及每个
-目标实际使用的算子；它与完整 prompt 一起存入待执行 checkpoint、`requests/*.json`
-和 `llm_calls.jsonl`。恢复复用原请求及其元数据，不重新抽取算子，也不重新组装待执行
-请求；已有响应的模板选择不匹配时会拒绝复用，避免日志和执行语义不一致。
+按 `Ctrl+C` 会保存状态并退出。已完成实例、已返回 LLM 响应和累计预算会在恢复时复用；未完成的请求或实例可能重新执行。
 
-## 离线回放与测试
+## 离线响应回放
 
-`--responses FILE` 接受按调用顺序排列的 JSON 数组，不连接 endpoint，也不向 prompt
-加入种子算法。初始化顺序为 initialize、splitter，随后由采样决定 implementer 调用。
-支持裸响应，或带用量的包装：
+可以使用预先准备的响应数组测试搜索流程，而不连接 LLM endpoint：
+
+```powershell
+python -m SKOPT_v2 --responses responses.json --config offline.json
+```
+
+响应文件是按调用顺序排列的 JSON 数组。推荐格式：
 
 ```json
 [
   {
-    "response": {"description": "...", "code": "def solve_cvrp(...): ..."},
-    "usage": {"prompt_tokens": 100, "completion_tokens": 200, "total_tokens": 300}
+    "response": "def solve_cvrp(distance_matrix, demands, capacity):\n    ...",
+    "usage": {
+      "prompt_tokens": 100,
+      "completion_tokens": 200,
+      "total_tokens": 300
+    }
   }
 ]
 ```
 
-裸响应 usage 未知，使用时应在离线配置中设 `tokens: null`，否则按未知用量规则停止。
-离线恢复必须提供原始完整文件，程序根据已完成请求数定位，并验证文件指纹。
+如果离线响应没有 usage，应在离线配置中将 `tokens` 设为 `null`。`--responses` 与 `--execute-llm` 不能同时使用。
 
-```powershell
-python -m SKOPT_v2 --responses responses.json --config offline.json
-python -m pytest SKOPT_v2/tests -q
+## 代码结构
+
+```text
+SKOPT_v2/
+├─ __main__.py              # CLI 入口
+├─ engine.py                # 搜索状态机与事务流程
+├─ config/                  # 默认配置和配置校验
+├─ core/
+│  ├─ harness.py            # LLM 输出解析、校验、绑定和装配
+│  ├─ library.py            # skill 名称、版本和边
+│  ├─ sampling.py           # 节点/边采样与组合去重
+│  └─ credit.py             # 在线统计与采样分数
+├─ evaluation/
+│  ├─ evaluator.py          # 完整数据集评估与缓存键
+│  └─ runtime.py            # 子进程执行、超时和 incumbent
+├─ tasks/                   # 任务适配器与解校验
+├─ tools/
+│  ├─ budget.py             # evaluation/wall/token 预算
+│  ├─ llm.py                # endpoint、重试和离线响应
+│  ├─ persistence.py        # 原子持久化
+│  ├─ prompts.py            # prompt 选择和上下文注入
+│  └─ reporting.py          # 日志、事件和 summary
+└─ prompt/                  # 所有 LLM 指令模板
 ```
 
-测试使用小型验证实例和脚本化响应，覆盖真实子进程的 plain/anytime 超时与最佳解、
-图约束与 credit、父代概率、节点/边采样、单/多目标生成、失败隔离、预算与断点恢复。
-这些检查不代表已完成在线模型算法质量实验。
+如需增加新任务，需要实现 `tasks/base.py` 中的任务协议，在 `tasks.TASKS` 注册适配器，并增加对应的 `prompt/tasks/<任务名>/` 模板。
+
+## 安全说明
+
+生成算法会经过 AST 和接口检查，并在独立子进程中执行，但这不是操作系统级安全沙箱。只应在可信、隔离且适合运行生成代码的实验环境中使用。不要把 API key、私有数据或其他密钥写入 prompt、配置文件或代码仓库。

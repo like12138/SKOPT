@@ -7,5 +7,5 @@
   "seed": 42, "repair_retries": 2, "api_max_retries": null,
   "api_timeout": 300, "model": null, "endpoint": null,
   "api_key_env": "SKOPT_API_KEY",
-  "data": "../../BEAM/data/validation.json", "results": "../results"
+  "data": "../../SKOPT_v2/data/cvrp/validation.json", "results": "../results"
 }
