@@ -1,14 +1,1 @@
-Evolution operator: m2
-Target: $target
-
-Identify meaningful numerical settings or scoring expressions in the reference,
-then propose a revised parameterization. Examples include selection weights,
-thresholds, iteration allocations or coefficients in a score that is actually
-used by the function. Keep the overall mechanism recognizable and preserve its
-interface and return meaning. Do not add unused parameters or only describe new
-values: the revised settings must appear in executable code. If no explicit
-parameter exists, adjust a meaningful existing numerical decision or score rather
-than inventing an unrelated algorithm. Follow the shared skill protocol.
-
-Reference implementation:
-$references
+Please identify the main algorithm parameters and assist me in creating a new algorithm that has a different parameter settings of the score function provided.

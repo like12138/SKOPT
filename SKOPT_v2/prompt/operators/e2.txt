@@ -1,12 +1,3 @@
-Evolution operator: e2
-Target: $target
-
-Compare the two reference implementations and identify useful shared principles
-or complementary mechanisms. Synthesize a new implementation around those ideas,
-making a coherent improvement or extension rather than copying either reference
-or blindly combining their code. Preserve the target's interface and return
-meaning. State the synthesized mechanism in its description and realize it in
-executable code under the shared skill protocol.
-
-Reference implementations:
-$references
+Please help me create a new algorithm that has a totally different form from the given ones but can be motivated from them.
+1. Firstly, identify the common backbone idea in the provided algorithms. 
+2. Secondly, based on the backbone idea generate your new algorithm.

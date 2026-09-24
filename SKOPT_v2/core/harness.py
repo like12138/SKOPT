@@ -1,6 +1,7 @@
 """Structured function contracts and AST-based nested placeholder assembly."""
 import ast
 import builtins
+import copy
 import json
 import re
 import symtable
@@ -88,6 +89,125 @@ class Harness:
         if not isinstance(raw, dict):
             raise ValueError('LLM response must be a JSON object')
         return raw
+
+    def parse_initializer(self, source):
+        source = response_payload(source)
+        module = ast.parse(source)
+        if len(module.body) != 1 or not isinstance(module.body[0], ast.FunctionDef):
+            raise ValueError('Initialization must return exactly one complete entry function')
+        function = module.body[0]
+        expected = canonical_signature(self.task.signature(self.lib.config['runtime']))
+        actual = canonical_signature(ast.unparse(function).split(':\n', 1)[0].removeprefix('def '))
+        if function.name != self.task.entry or actual != expected:
+            raise ValueError(f'Wrong initialization entry signature: expected {expected!r}, actual {actual!r}')
+        description = ast.get_docstring(function, clean=False)
+        if not isinstance(description, str) or not description.strip() or '\n' in description:
+            raise ValueError('Initialization entry needs a one-line algorithm docstring')
+        check_source(source)
+        return {'description': description.strip(), 'code': ast.unparse(module) + '\n'}
+
+    def parse_implementer(self, source, target, available):
+        """Parse one target plus optional complete proposed components."""
+        source = response_payload(source)
+        module = ast.parse(source)
+        if not module.body or any(not isinstance(node, ast.FunctionDef) for node in module.body):
+            raise ValueError('Implementer output must contain only top-level function definitions')
+        functions = {node.name: node for node in module.body}
+        if len(functions) != len(module.body):
+            raise ValueError('Implementer output contains duplicate top-level functions')
+        target_name = target['name']
+        if target_name not in functions:
+            raise ValueError(f'Implementer must provide requested target {target_name!r}')
+        collisions = (set(functions) - {target_name}) & set(self.lib.state['names'])
+        if collisions:
+            raise ValueError(f'Cannot redefine existing library skills: {sorted(collisions)!r}')
+
+        available = {row['name']: row for row in available}
+        metadata = {}
+        for name, function in functions.items():
+            if function.decorator_list or getattr(function, 'type_params', None):
+                raise ValueError('Decorators and type parameters are unsupported')
+            documented = parse_skill_docstring(function)
+            signature = canonical_signature(ast.unparse(function).split(':\n', 1)[0].removeprefix('def '))
+            metadata[name] = dict(name=name, signature=signature,
+                                  output=target['output'] if name == target_name else documented['output'],
+                                  description=documented['role'])
+        expected_signature = canonical_signature(target['signature'])
+        if metadata[target_name]['signature'] != expected_signature:
+            raise ValueError(f'Cannot change target {target_name} signature: expected {expected_signature!r}, actual {metadata[target_name]["signature"]!r}')
+
+        def dependencies(table):
+            known = set(table) | set(available)
+            result = {}
+            for name, function in table.items():
+                order = []
+                parents = {id(child): parent for parent in ast.walk(function) for child in ast.iter_child_nodes(parent)}
+                for node in ast.walk(function):
+                    if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load) or node.id not in known:
+                        continue
+                    parent = parents.get(id(node))
+                    if not isinstance(parent, ast.Call) or parent.func is not node:
+                        raise ValueError(f'Library and proposed skills must be used as direct calls: {node.id}')
+                    if node.id not in order:
+                        order.append(node.id)
+                result[name] = order
+            return result
+
+        deps = dependencies(functions)
+        reached, visiting = set(), set()
+        def visit(name):
+            if name in visiting:
+                raise ValueError('Cyclic proposed skill dependency')
+            if name in reached:
+                return
+            visiting.add(name)
+            for child in deps[name]:
+                if child in functions:
+                    visit(child)
+            visiting.remove(name)
+            reached.add(name)
+        visit(target_name)
+        if reached != set(functions):
+            raise ValueError('Implementer emitted unreachable proposed components')
+
+        def proposed_height(name):
+            return max((1 + proposed_height(child) for child in deps[name]
+                        if child in functions and child != target_name), default=0)
+        proposals = set(functions) - {target_name}
+        current_names = set(self.lib.state['names']) - {self.task.entry}
+        exceeds_names = len(current_names | proposals) > self.lib.config['max_names']
+        exceeds_depth = target['depth'] + proposed_height(target_name) > self.lib.config['max_depth']
+        if proposals and (exceeds_names or exceeds_depth):
+            root = copy.deepcopy(functions[target_name])
+            insertion = 1 if ast.get_docstring(root, clean=False) is not None else 0
+            root.body[insertion:insertion] = [copy.deepcopy(node) for node in module.body if node.name != target_name]
+            functions = {target_name: root}
+            metadata = {target_name: metadata[target_name]}
+            deps = dependencies(functions)
+
+        specs = []
+        for name, function in functions.items():
+            children = []
+            for child in deps[name]:
+                if child in metadata:
+                    children.append(metadata[child])
+                elif child in available:
+                    children.append({k: available[child][k] for k in ('name', 'signature', 'output', 'description')})
+            insertion = 1 if ast.get_docstring(function, clean=False) is not None else 0
+            placeholders = []
+            for child in children:
+                placeholder = declaration(child['signature'])
+                placeholder.body = [ast.Expr(ast.Constant(child['description'])), ast.Pass()]
+                placeholders.append(placeholder)
+            function = copy.deepcopy(function)
+            function.body[insertion:insertion] = placeholders
+            raw = {**metadata[name], 'code': ast.unparse(ast.fix_missing_locations(function)) + '\n',
+                   'children': children}
+            specs.append(self.normalize(raw))
+        if target['depth'] >= self.lib.config['max_depth'] and next(s for s in specs if s['name'] == target_name)['children']:
+            raise ValueError('No library dependency can be inserted beyond maximum function depth')
+        self.lib.validate_additions(specs)
+        return specs
 
     def normalize(self, raw, *, enforce_child_limit=True):
         spec = describe(raw)

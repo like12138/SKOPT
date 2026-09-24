@@ -73,24 +73,25 @@ def request(phase, context, task, config, instance_count, *, repair=False):
             remaining_name_budget=data['remaining_names'])
     else:
         template = 'common/implementer.txt'
-        targets = [t['name'] for t in data['targets']]
-        names = [r['name'] for r in references]
-        if not targets or len(set(targets)) != len(targets) or len(set(names)) != len(names) or set(targets) != set(names):
-            raise ValueError('Each implementation target needs exactly one operation assignment')
-        assigned = {r['name']: r for r in references}
-        instructions = []
-        for name in targets:
-            reference = assigned[name]
-            operation = reference['operation']
-            if operation not in OPERATORS:
-                raise ValueError(f'Unknown implementation operator: {operation}')
-            parents = reference['references']
-            if len(parents) != OPERATORS[operation]:
-                raise ValueError(f'Wrong reference count for operator {operation}')
-            operator_template = f'operators/{operation}.txt'
-            instructions.append(load(operator_template, target=name, references=encode(parents)))
-            operations.append({'name': name, 'operation': operation, 'template': operator_template})
-        values['operation_instructions'] = '\n\n'.join(instructions)
+        target = data['target']
+        if len(references) != 1 or references[0]['name'] != target['name']:
+            raise ValueError('An implementation request needs exactly one target and operation assignment')
+        reference = references[0]
+        operation = reference['operation']
+        if operation not in OPERATORS:
+            raise ValueError(f'Unknown implementation operator: {operation}')
+        parents = reference['references']
+        if len(parents) != OPERATORS[operation]:
+            raise ValueError(f'Wrong reference count for operator {operation}')
+        operator_template = f'operators/{operation}.txt'
+        values.update(
+            target_contract=encode({k: target[k] for k in ('name', 'signature', 'output', 'description', 'ancestors')}),
+            operation_instruction=load(operator_template, target=target['name']),
+            reference_functions=encode(parents) if parents else '(none)',
+            skill_library='\n'.join(
+                f'{row["name"]} | {row["signature"]} | {row["output"]} | {row["description"]} | {row["best_fitness"]}'
+                for row in data['library']) or '(none)')
+        operations.append({'name': target['name'], 'operation': operation, 'template': operator_template})
     prompt = load(template, **values) + '\n'
     return {'prompt': prompt, 'prompt_metadata': {
         'layout': 'scoped-v2', 'phase': phase, 'task': config['task'],

@@ -20,8 +20,9 @@ python -m SKOPT_v2 --runtime anytime --execute-llm
 python -m SKOPT_v2 --runtime plain --execute-llm
 ```
 
-Endpoint 使用 OpenAI-compatible Chat Completions，要求支持 `response_format`
-JSON object。支持完整 `/chat/completions` URL、`/v1` URL 或服务根 URL。
+Endpoint 使用 OpenAI-compatible Chat Completions。三个生成阶段都请求普通文本并返回
+Python 源码，不要求 provider 支持 `response_format`。支持完整 `/chat/completions`
+URL、`/v1` URL 或服务根 URL。
 可以用 `--endpoint`、`--model` 覆盖环境变量，密钥只从环境变量读取。
 环境变量名称由 `api_key_env` 配置，默认 `SKOPT_API_KEY`。
 `--execute-llm` 用于明确区分在线执行与离线响应回放。
@@ -139,9 +140,10 @@ ROOT 不足两次有效结果时探索项为 0。两次及以上结果相同，s
 轮盘赌权重严格为 `1/rank`。e1/e2 无放回选择两个参考版本，m1/m2 选择一个。
 不足两个版本的 crossover 降级为无参考生成，并记录原因。
 
-单目标且深度/容量允许时可提出新子函数，然后继续调用 implementer。
-多目标一次性实现所有目标，不允许新增未实现子函数，但可引用已有 library skill。
-图采样已经绑定的版本保持不变；**新代码新引入的已有名称引用**选取约束内 best 版本。
+Implementer 每次只实现一个目标，可同时返回完整实现的顶层 proposed components；
+harness 从直接函数调用推导依赖，并在深度或名称容量不允许固化时将 proposal 机械内联。
+已有 library skill 只按通用名称调用，由 harness 选取约束内 best 版本。
+图采样已经绑定的版本保持不变。
 初始化先生成完整代码，再调用 splitter，随后只评估拆分组装后的代码。merger 不启用。
 
 ## Prompt 与模块
@@ -172,14 +174,13 @@ prompt/
 
 | 阶段 | 选用的任务模板 | 输出 |
 |---|---|---|
-| 初始化 | `operators/initialize.txt` | 完整算法 `description + code` |
+| 初始化 | `operators/initialize.txt` | 含一个完整入口函数的 Python 源码 |
 | 拆分 | `common/splitter.txt` | 含入口和拆出 skill 的完整 Python 源码 |
-| 单目标实现 | `common/implementer.txt` + 当前目标的一个算子模板 | 一个目标的新版本 |
-| 多目标实现 | `common/implementer.txt` + 各目标实际选中的算子模板 | 一次响应实现全部目标 |
+| 单目标实现 | `common/implementer.txt` + 当前目标的一个算子模板 | 目标及可选 proposed components 的 Python 源码 |
 | 修复 | 保留该阶段原模板与算子，附加 `common/repair.txt` | 完整替换原响应 |
 
 各阶段共用执行环境、CVRP 基础描述及当前运行模式的模板。单目标不会读取未选中的
-算子文本；多目标只注入各目标实际使用的操作，按目标标注，不额外拆成多次 LLM 请求。
+算子文本；存在多个 pending targets 时会依次发起单目标 implementer 请求。
 初始化不加载 skill 实现协议或进化算子；splitter 不加载进化算子。修复保持原算子及
 参考版本；crossover 降级时只加载 `fresh.txt`，原始请求算子仍在父代选择日志中保留。
 
@@ -192,12 +193,12 @@ CVRP 基础描述主要沿用 `SKOPT/task/CVRP/prompt/description.txt`，并改�
 Python 代码只保留模板选择、结构化数据、函数接口及机械校验；自然语言指令、
 输出协议说明和修复指令都在上述文本文件中。校验异常字符串作为诊断数据传入修复模板。
 
-初始化和 implementer 输出 JSON；splitter 直接输出重构后的 Python 源码。拆出的 skill
-位于入口函数之外，并使用一行 `Role / Inputs / Output` docstring。Harness 在 splitter
-输入边界解析顶层函数及其调用关系，将它们转换为内部
-`name, signature, output, description, code, children` spec，再按原有版本树装配。
-Implementer 的每个 child 包含 `name, signature, output, description`，对应 code 中
-同顺序的直接嵌套函数声明。Harness 以 child 元数据覆盖占位声明及 docstring，再用选定版本填入。
+初始化、splitter 和 implementer 都直接输出 Python 源码。Splitter 拆出的 skill 以及
+implementer 提议固化的 component 位于目标函数之外，并使用一行
+`Role / Inputs / Output` docstring。Harness 在输入边界解析顶层函数及其直接调用关系，
+将它们转换为内部 `name, signature, output, description, code, children` spec，再按版本树装配。
+Implementer 对已有 library skill 只写通用名称调用，不返回其定义；harness 使用当前
+位置可装配且 best fitness 最高的版本。普通 helper 保持完整的嵌套函数。
 独立版本化的子 skill 必须通过参数传递数据或 callable 依赖，不能捕获调用者局部变量或隐式调用调用者的工具函数。完整实现的局部工具函数（例如 route_load、route_cost、total_cost、publish）保留在所属 skill 中，可以使用该 skill 的局部变量及其他工具函数；不列入 children，不占 child 数量、skill 名称容量或图深度，也不单独获得版本或 credit。叶子 skill 同样可以包含工具函数。Splitter 按可优化的算法决策选择抽象边界，而非机械提取所有函数；拆出 skill 总数超过 `max_children`（默认 4）时仍允许装配，但会将 `split_children_exceeded` 写入候选 violation、事件和汇总计数。Implementer 仍将每个实现的 children 上限作为硬约束。
 
 根目录只有入口与 engine，支持代码分布在 `config/`、`core/`、`tools/`、

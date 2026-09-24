@@ -1,5 +1,4 @@
 """Resumable candidate state machine. Only successful evaluations mutate skills."""
-import ast
 from datetime import datetime
 import hashlib
 import json
@@ -8,7 +7,7 @@ import random
 import re
 
 from .core.library import Library
-from .core.harness import Harness, check_source
+from .core.harness import Harness
 from .core.sampling import Sampler, references, tree_signature
 from .evaluation.evaluator import evaluate, cache_key
 from .tasks import get_task
@@ -146,24 +145,26 @@ class Engine:
                 candidate['phase'] = 'assemble'
                 self.save()
                 return
-            allow = len(targets) == 1 and targets[0]['depth'] < self.config['max_depth'] and context['remaining_names'] > 0
-            context.update(targets=targets, allow_new_children=allow, reference_sets=[])
+            target = targets[0]
             # Keep parent selection stable during response repairs.
-            if candidate.get('target_names') != [t['name'] for t in targets]:
-                candidate['target_names'] = [t['name'] for t in targets]
-                candidate['reference_sets'] = []
-                for target in targets:
-                    operation = self.rng.choice(['e1', 'e2', 'm1', 'm2'])
-                    parents, record = references(self.lib, target['name'], operation, self.rng)
-                    candidate['operations'].append(record)
-                    if record.get('reason') == 'insufficient_versions_for_crossover':
-                        self.count('crossover_fallbacks')
-                    candidate['reference_sets'].append({'name': target['name'], 'operation': record['operation'],
-                                                       'references': [{k: p[k] for k in ('name', 'signature', 'output', 'description', 'code')} for p in parents]})
-                    self.count('new_version_targets')
-                reporting.event(self.directory, 'parent_selection', candidate_id=candidate['id'], selections=candidate['operations'][-len(targets):])
-            context['reference_sets'] = candidate['reference_sets']
-            candidate['request_targets'], candidate['allow_new'] = targets, allow
+            if candidate.get('target_name') != target['name']:
+                candidate['target_name'] = target['name']
+                operation = self.rng.choice(['e1', 'e2', 'm1', 'm2'])
+                parents, record = references(self.lib, target['name'], operation, self.rng)
+                candidate['operations'].append(record)
+                if record.get('reason') == 'insufficient_versions_for_crossover':
+                    self.count('crossover_fallbacks')
+                candidate['reference_set'] = {'name': target['name'], 'operation': record['operation'],
+                                              'references': [{k: p[k] for k in ('name', 'signature', 'output', 'description', 'code')} for p in parents]}
+                ancestors = tuple(row['name'] for row in target['ancestors']) + (target['name'],)
+                candidate['available_library'] = [
+                    row for row in self.lib.catalog()
+                    if row['name'] not in ancestors and self.lib.eligible(row['name'], target['depth'] + 1, ancestors)]
+                self.count('new_version_targets')
+                reporting.event(self.directory, 'parent_selection', candidate_id=candidate['id'], selections=[record])
+            context.update(target=target, reference_sets=[candidate['reference_set']],
+                           library=candidate['available_library'])
+            candidate['request_target'] = target
         if candidate['repairs']:
             context['previous_response'] = candidate.get('last_bad_response')
         built = request(phase, context, self.task, self.config, len(self.instances), repair=bool(candidate['repairs']))
@@ -191,13 +192,9 @@ class Engine:
 
     def process_response(self, candidate):
         if candidate['phase'] == 'initialize':
-            raw = self.harness.parse_json_response(candidate['response'])
-            tree = ast.parse(raw['code'])
-            if len(tree.body) != 1 or not isinstance(tree.body[0], ast.FunctionDef) or tree.body[0].name != self.task.entry:
-                raise ValueError('Initialization must return one complete entry function')
-            check_source(raw['code'])
-            candidate['generated'] = {'description': raw['description'], 'code': raw['code']}
-            (self.directory / 'candidates' / candidate['id'] / 'generated.py').write_text(raw['code'], encoding='utf-8')
+            generated = self.harness.parse_initializer(candidate['response'])
+            candidate['generated'] = generated
+            (self.directory / 'candidates' / candidate['id'] / 'generated.py').write_text(generated['code'], encoding='utf-8')
             candidate['phase'] = 'split'
         elif candidate['phase'] == 'split':
             specs, violations = self.harness.parse_splitter(candidate['response'])
@@ -223,15 +220,15 @@ class Engine:
             self.count('new_version_targets', len(specs) - 1)
             candidate['phase'] = 'assemble'
         else:
-            raw = self.harness.parse_json_response(candidate['response'])
-            specs = self.harness.parse(raw, candidate['request_targets'], candidate['allow_new'])
+            specs = self.harness.parse_implementer(candidate['response'], candidate['request_target'],
+                                                   candidate['available_library'])
             self.lib.validate_additions(candidate['staged'] + specs)
             import copy
             tree = copy.deepcopy(candidate['tree'])
             self.harness.bind(tree, specs, candidate['staged'], candidate['trace'], existing_first=True)
             candidate['tree'] = tree
             candidate['staged'].extend(specs)
-            candidate['target_names'] = None
+            candidate['target_name'] = None
             if not self.harness.pending(tree, candidate['staged']):
                 candidate['phase'] = 'assemble'
         candidate.update(response=None, repairs=0, error='')

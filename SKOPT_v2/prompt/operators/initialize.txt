@@ -27,10 +27,8 @@ Requirements:
 
 9. Clearly distinguish major component functions from helper functions. The entry function body should remain a short, sequential pipeline that primarily invokes the major components. Helper functions should support the components rather than introduce additional high-level algorithmic logic.
 
-Your return should be exactly one JSON object:
-{"description":"one sentence summarizing the algorithm's mechanism",
-"code":"one complete Python entry function with all required logic"}
-
-Do not return an implementations array, Markdown fences or additional commentary.
+Return raw Python source containing exactly one complete entry function. Begin the
+entry function with a one-line docstring summarizing the algorithm's mechanism.
+Do not return JSON, Markdown fences or additional commentary.
 
 $repair

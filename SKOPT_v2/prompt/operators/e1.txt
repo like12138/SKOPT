@@ -1,13 +1,1 @@
-Evolution operator: e1
-Target: $target
-
-Study the two reference implementations of this same function, then create a
-substantially different mechanism for its role. Change a meaningful algorithmic
-idea, such as the construction rule, search organization or decision heuristic;
-renaming variables or only changing constants does not meet this objective.
-Keep the target's interface and semantics compatible with its callers. Explain
-the new mechanism concisely in its description and implement it in code using
-the shared skill protocol. Treat the references as evidence, not code to concatenate.
-
-Reference implementations:
-$references
+Please help me create a new algorithm that has a totally different form from the given ones.

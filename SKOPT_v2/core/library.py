@@ -110,7 +110,8 @@ class Library:
 
     def catalog(self):
         return [{'name': name, 'signature': row['signature'], 'output': row['output'],
-                 'description': row['description'], 'versions': len(row['versions'])}
+                 'description': row['description'],
+                 'best_fitness': row['evaluation_info']['best']}
                 for name, row in self.state['names'].items()]
 
     def eligible(self, name, depth, ancestors=()):

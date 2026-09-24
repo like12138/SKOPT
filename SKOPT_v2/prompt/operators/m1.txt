@@ -1,12 +1,1 @@
-Evolution operator: m1
-Target: $target
-
-Use the reference implementation as the basis for a focused algorithmic revision.
-Improve a concrete decision rule, search step, control-flow choice or treatment
-of solution structure. Preserve its useful ideas while making a meaningful logic
-change suited to the target's role. Keep the interface and return contract fixed.
-Describe the revision concisely and implement it under the shared skill protocol;
-do not satisfy this operation through cosmetic edits or constant changes alone.
-
-Reference implementation:
-$references
+Please assist me in creating a new algorithm that has a different form but can be a modified version of the algorithm provided.

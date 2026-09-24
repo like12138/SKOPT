@@ -1,10 +1,1 @@
-Evolution operator: fresh
-Target: $target
-
-Construct a new implementation for this target independently, without reference
-code. Choose an effective mechanism for its stated role in the surrounding
-algorithm and implement it under the shared skill protocol. Its interface and
-return meaning are fixed even though its internal logic is up to you.
-Reuse compatible library roles when helpful, and introduce child slots only when
-the request permits them. Describe the chosen mechanism in the implementation's
-description field. Return this target as part of the shared implementations array.
+Construct a new implementation for this target independently, without reference code. 

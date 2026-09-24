@@ -134,8 +134,6 @@ class Client:
                         raise ValueError(f'Set API key environment variable {self.config["api_key_env"]}')
                     endpoint = endpoint_url(self.config['endpoint'])
                     payload = {'model': self.config['model'], 'messages': [{'role': 'user', 'content': prompt}]}
-                    if prompt_metadata.get('phase') != 'split':
-                        payload['response_format'] = {'type': 'json_object'}
                     req = Request(endpoint, data=json.dumps(payload).encode(), headers={'Content-Type': 'application/json', 'Authorization': 'Bearer ' + key})
                     completed = queue.Queue(maxsize=1)
                     def fetch():
