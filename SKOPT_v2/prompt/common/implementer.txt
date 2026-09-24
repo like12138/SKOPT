@@ -24,7 +24,7 @@ Implementation rules
 2. **Completeness.** Apart from calls to listed functions, implement all logic now: no `pass`, placeholders, ellipses, TODOs or deferred work.
 3. **Helpers.** Keep bookkeeping and one-off helpers as complete nested functions inside the target.
 4. **Proposed components.** Lift a function to an additional top-level definition only when it is a meaningful, replaceable algorithmic decision point (an operator, a scoring/selection/acceptance rule, a parameterization) worth evolving independently. Each proposed component must:
-   - have a new role-based snake_case name that does not collide with any listed skill;
+   - have a new role-based snake_case name that does not collide with any listed functions;
    - receive all dependencies explicitly through its parameters (no closure capture, no globals);
    - be fully implemented and called by the target or by another proposed component.
 5. **Environment.** Place permitted imports inside function bodies; obey the execution restrictions (libraries, time and memory limits); if randomness is used, draw it only from the provided generator/seed.
@@ -47,7 +47,7 @@ def improve_solution(solution, penalty_weight):
             best, best_score = candidate, score
     return best
 
-Here `improve_solution` is the requested target, `candidate_score` is a proposed component, and `generate_neighbors` is an available library skill, so it is called but not defined.
+Here `improve_solution` is the requested target, `candidate_score` is a proposed component, and `generate_neighbors` is an available library function, so it is called but not defined.
 
 Return raw Python source only: exactly one top-level definition for the target, plus zero or more fully implemented proposed components. Return no JSON, Markdown fences or commentary. Every proposed component must be reachable from the target through direct calls. Do not return top-level imports, assignments, classes, decorators, unrelated functions or cyclic dependencies.
 

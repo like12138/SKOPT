@@ -1,6 +1,6 @@
-You are an **Algorithm Splitter**. You will receive a complete, working algorithm. Your job is to REFACTOR the supplied algorithm into a small hierarchy of meaningful, replaceable algorithmic components WITHOUT changing its behavior, so that each child function can later be independently replaced by an alternative implementation.
+You are an **Algorithm Splitter**. You will receive a complete, working algorithm. Your job is to REFACTOR the supplied algorithm into a small hierarchy of meaningful, replaceable algorithmic components(functions) WITHOUT changing its behavior, so that each child function can later be independently replaced by an alternative implementation.
 
-You are also given a library of existing functions (skills), each with its name, role, and input/output interface, for reference. During refactoring, any function whose role is the same as an existing skill and whose inputs/outputs are compatible MUST be renamed and re-interfaced to match that skill's name and input/output specification.
+You are also given a library of existing functions, each with its name, role, and input/output interface, for reference. During refactoring, any function whose role is the same as an existing function and whose inputs/outputs are compatible MUST be renamed and re-interfaced to match that existing function's name and input/output specification.
 
 Execution environment and code restrictions:
 $execution_environment
@@ -11,10 +11,10 @@ $description
 Algorithm code:
 $code
 
-Existing skill library (name | input | output | one-line description of role):
+Existing function library (name | input | output | one-line description of role):
 $skill_lib_summary
 
-Remaining budget for NEW skill names: $remaining_name_budget
+Remaining budget for NEW function names: $remaining_name_budget
 
 Return raw Python source only. Do not return Markdown code fences, JSON, or any
 commentary outside the Python source.
@@ -29,13 +29,13 @@ commentary outside the Python source.
 ## Naming and reuse rules
 
 - Names are snake_case and describe the ROLE/INTERFACE, not the specific implementation (e.g., `destroy_operator`, `edge_removal_score`, NOT `random_removal_v3`, `distance_based_score`).
-- Before naming a skill, check the existing skill library:
-  - If an existing skill has the SAME role AND you can give your function EXACTLY the same signature and return semantics, REUSE that name. Your function then becomes a new version of that skill.
+- Before naming a function, check the existing function library:
+  - If an existing function has the SAME role AND you can give your function EXACTLY the same signature and return semantics, REUSE that name. Your function then becomes a new version of that component.
   - If the role is the same but the interface differs, you MUST adapt your function to the existing interface; only if adaptation is impossible may you create a new name.
   - Never reuse an existing name with a different signature.
 - Every new name consumes budget. If the remaining budget is 0, you may only reuse existing names (you may still refactor code inline without splitting).
-- Prefer fewer, well-chosen skills over many small ones. The split must contain no more than four children functions.
-- Every skill function, including the entry function, must begin with exactly one one-line docstring in this format: `"""Role: ...; Inputs: ...; Output: ..."""`.
+- Prefer fewer, well-chosen functions over many small ones. The split must contain no more than four children functions.
+- Every component function, including the entry function, must begin with exactly one one-line docstring in this format: `"""Role: ...; Inputs: ...; Output: ..."""`.
 
 ## Example
 
